@@ -21,10 +21,15 @@ views with sample data. Night Shift is a fictional cover.
 
 ## Download
 
-Download the signed ARM64 APK from
-[GitHub Releases](https://github.com/zmolabs/recomp-boy/releases/latest)
-for Android 8.0 (API 26) or newer on 64-bit ARM (`arm64-v8a`) devices.
+[**Download Recomp Boy v0.1.0 for Android ARM64**](https://github.com/zmolabs/recomp-boy/releases/download/v0.1.0/recomp-boy-0.1.0-arm64-v8a.apk)
 
+Requires Android 8.0 (API 26) or newer on 64-bit ARM (`arm64-v8a`).
+[Release notes and checksums](https://github.com/zmolabs/recomp-boy/releases/tag/v0.1.0) ·
+[Matching source](https://github.com/zmolabs/recomp-boy/releases/download/v0.1.0/recomp-boy-0.1.0-source.tar.gz) ·
+[Optional Dusk Relay demo](https://github.com/zmolabs/recomp-boy/releases/download/v0.1.0/Dusk-Relay.zip)
+
+- **APK SHA-256** `8397c1a0ec7b7de96862303549f02775ea202803c060e1f97aa6867a526737c9`
+- **Signing certificate SHA-256** `cd1d6cd78439d68913a3c15790a095f95a0e2196df0fc78a5cd1436754d6808a`
 - **Verify before installing:** Compare the APK digest with `SHA256SUMS`
   and check the signing certificate SHA-256 fingerprint published in the
   release notes (`apksigner verify --print-certs`).
