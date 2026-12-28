@@ -19,6 +19,25 @@ The game image comes from Recomp Boy's host runtime. The shelf,
 [controls](branding/controls.png) and companion previews use the Android
 views with sample data. Night Shift is a fictional cover.
 
+## Download
+
+Download the signed ARM64 APK from
+[GitHub Releases](https://github.com/zmolabs/recomp-boy/releases/latest)
+for Android 8.0 (API 26) or newer on 64-bit ARM (`arm64-v8a`) devices.
+
+- **Verify before installing:** Compare the APK digest with `SHA256SUMS`
+  and check the signing certificate SHA-256 fingerprint published in the
+  release notes (`apksigner verify --print-certs`).
+- **Updates:** Official releases share one long-lived signing key and
+  update in place. Moving from a debug or self-signed build requires a
+  fresh install — back up your saves and Data folder first.
+- **Matching source and notices:** Each release includes a matching source
+  archive and third-party notices. Follow [Building from source](#building-from-source)
+  to fetch the pinned `gb-recompiled` submodule when building from an archive.
+- **Optional playable demo:** Download `Dusk-Relay.zip` separately from
+  the release page and see [Try Dusk Relay](#try-dusk-relay) to import and
+  play it without commercial game files.
+
 ## Playing on Android
 
 Use an ARM64 Android device running Android 8.0 (API 26) or newer. On
