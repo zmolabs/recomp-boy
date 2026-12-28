@@ -1,0 +1,67 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/mainRoot"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:paddingHorizontal="14dp" android:paddingVertical="8dp">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:layout_marginBottom="8dp">
+        <ImageView android:layout_width="42dp" android:layout_height="42dp"
+            android:src="@mipmap/ic_launcher" android:importantForAccessibility="no"/>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:gravity="center_vertical" android:layout_marginHorizontal="8dp">
+            <TextView android:layout_width="wrap_content" android:layout_height="42dp"
+                android:text="@string/brand" android:maxLines="1" android:textSize="22sp" android:gravity="center_vertical"
+                android:textStyle="bold|italic" android:textColor="@color/indigo"
+                android:autoSizeTextType="uniform" android:autoSizeMinTextSize="12sp"
+                android:autoSizeMaxTextSize="22sp" android:autoSizeStepGranularity="1sp"
+                android:fontFamily="sans-serif-black"/>
+            <View android:layout_width="match_parent" android:layout_height="7dp"
+                android:layout_marginStart="12dp" android:background="@drawable/brand_stripes"/>
+        </LinearLayout>
+        <Button android:id="@+id/manage" style="@style/ShelfKey"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/library" app:icon="@drawable/ic_library"
+            android:nextFocusDown="@id/shelf"/>
+    </LinearLayout>
+
+    <com.recompboy.ui.CartShelf android:id="@+id/shelf"
+        android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:background="@drawable/shelf_window"
+        android:focusable="true" android:focusableInTouchMode="true" android:clickable="true"
+        android:nextFocusUp="@id/manage" android:nextFocusDown="@id/play"/>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:layout_marginVertical="8dp">
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingHorizontal="4dp">
+            <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:maxLines="2" android:ellipsize="end" android:textSize="21sp"
+                android:textStyle="bold" android:textColor="@color/ink"/>
+            <TextView android:id="@+id/meta" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:fontFamily="monospace" android:textSize="13sp" android:textColor="@color/muted"/>
+        </LinearLayout>
+        <Button android:id="@+id/gameSettings" style="@style/ShelfKey"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:text="@string/game_settings_title" android:visibility="gone"
+            app:icon="@drawable/ic_settings" app:iconTint="@color/key_label"
+            android:textColor="@color/key_label" app:backgroundTint="@color/settings_key"
+            app:strokeWidth="1dp" app:strokeColor="@color/line"/>
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center">
+        <Button android:layout_marginEnd="10dp" android:id="@+id/prev" style="@style/ShelfKey"
+            android:layout_width="64dp" android:layout_height="wrap_content"
+            app:icon="@drawable/ic_left" app:iconPadding="0dp"
+            android:contentDescription="@string/prev"/>
+        <com.google.android.material.button.MaterialButton android:id="@+id/play" style="@style/ShelfKey"
+            android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:text="@string/play"
+            app:backgroundTint="@color/play_key" app:icon="@drawable/ic_resume"/>
+        <Button android:layout_marginStart="10dp" android:id="@+id/next" style="@style/ShelfKey"
+            android:layout_width="64dp" android:layout_height="wrap_content"
+            app:icon="@drawable/ic_right" app:iconPadding="0dp"
+            android:contentDescription="@string/next"/>
+    </LinearLayout>
+</LinearLayout>

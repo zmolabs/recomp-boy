@@ -1,0 +1,59 @@
+Android runtime artifacts under Apache License 2.0 (see Apache-2.0.txt)
+
+androidx.activity:activity:1.8.0    The Android Open Source Project
+androidx.annotation:annotation-experimental:1.4.1    The Android Open Source Project
+androidx.annotation:annotation-jvm:1.8.1    The Android Open Source Project
+androidx.appcompat:appcompat-resources:1.7.0    The Android Open Source Project
+androidx.appcompat:appcompat:1.7.0    The Android Open Source Project
+androidx.arch.core:core-common:2.2.0    The Android Open Source Project
+androidx.arch.core:core-runtime:2.2.0    The Android Open Source Project
+androidx.cardview:cardview:1.0.0    The Android Open Source Project
+androidx.collection:collection-jvm:1.4.2    The Android Open Source Project
+androidx.concurrent:concurrent-futures:1.1.0    The Android Open Source Project
+androidx.constraintlayout:constraintlayout-solver:2.0.1    The Android Open Source Project
+androidx.constraintlayout:constraintlayout:2.0.1    The Android Open Source Project
+androidx.coordinatorlayout:coordinatorlayout:1.1.0    The Android Open Source Project
+androidx.core:core-ktx:1.15.0    The Android Open Source Project
+androidx.core:core:1.15.0    The Android Open Source Project
+androidx.cursoradapter:cursoradapter:1.0.0    The Android Open Source Project
+androidx.customview:customview-poolingcontainer:1.0.0    The Android Open Source Project
+androidx.customview:customview:1.1.0    The Android Open Source Project
+androidx.documentfile:documentfile:1.0.1    The Android Open Source Project
+androidx.drawerlayout:drawerlayout:1.1.1    The Android Open Source Project
+androidx.dynamicanimation:dynamicanimation:1.0.0    The Android Open Source Project
+androidx.emoji2:emoji2-views-helper:1.3.0    The Android Open Source Project
+androidx.emoji2:emoji2:1.3.0    The Android Open Source Project
+androidx.fragment:fragment:1.5.4    The Android Open Source Project
+androidx.interpolator:interpolator:1.0.0    The Android Open Source Project
+androidx.legacy:legacy-support-core-utils:1.0.0    The Android Open Source Project
+androidx.lifecycle:lifecycle-common:2.6.2    The Android Open Source Project
+androidx.lifecycle:lifecycle-livedata-core:2.6.2    The Android Open Source Project
+androidx.lifecycle:lifecycle-livedata:2.6.2    The Android Open Source Project
+androidx.lifecycle:lifecycle-process:2.6.2    The Android Open Source Project
+androidx.lifecycle:lifecycle-runtime:2.6.2    The Android Open Source Project
+androidx.lifecycle:lifecycle-viewmodel-savedstate:2.6.2    The Android Open Source Project
+androidx.lifecycle:lifecycle-viewmodel:2.6.2    The Android Open Source Project
+androidx.loader:loader:1.0.0    The Android Open Source Project
+androidx.localbroadcastmanager:localbroadcastmanager:1.0.0    The Android Open Source Project
+androidx.print:print:1.0.0    The Android Open Source Project
+androidx.profileinstaller:profileinstaller:1.3.1    The Android Open Source Project
+androidx.recyclerview:recyclerview:1.3.2    The Android Open Source Project
+androidx.resourceinspection:resourceinspection-annotation:1.0.1    The Android Open Source Project
+androidx.savedstate:savedstate:1.2.1    The Android Open Source Project
+androidx.startup:startup-runtime:1.1.1    The Android Open Source Project
+androidx.tracing:tracing:1.2.0    The Android Open Source Project
+androidx.transition:transition:1.5.0    The Android Open Source Project
+androidx.vectordrawable:vectordrawable-animated:1.1.0    The Android Open Source Project
+androidx.vectordrawable:vectordrawable:1.1.0    The Android Open Source Project
+androidx.versionedparcelable:versionedparcelable:1.1.1    The Android Open Source Project
+androidx.viewpager2:viewpager2:1.1.0-beta02    The Android Open Source Project
+androidx.viewpager:viewpager:1.0.0    The Android Open Source Project
+com.google.android.material:material:1.12.0    The Android Open Source Project
+com.google.errorprone:error_prone_annotations:2.15.0    com.google.errorprone
+com.google.guava:listenablefuture:1.0    com.google.guava
+org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22    Kotlin Team
+org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22    Kotlin Team
+org.jetbrains.kotlin:kotlin-stdlib:2.0.21    Kotlin Team
+org.jetbrains.kotlinx:kotlinx-coroutines-android:1.6.4    JetBrains Team
+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.6.4    JetBrains Team
+org.jetbrains:annotations:13.0    JetBrains Team

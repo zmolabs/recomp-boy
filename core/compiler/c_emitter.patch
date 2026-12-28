@@ -1,0 +1,1463 @@
+--- c_emitter.cpp
++++ c_emitter.cpp
+@@ -3,7 +3,7 @@
+  * @brief C code emitter implementation (MVP)
+  */
+ 
+-#include "recompiler/codegen/c_emitter.h"
++#include "cart_emitter.h"
+ #include <iomanip>
+ #include <iostream>
+ #include <fstream>
+@@ -16,6 +16,8 @@
+ #include <mutex>
+ #include <set>
+ #include <thread>
++#include <unordered_map>
++#include <string_view>
+ 
+ namespace gbrecomp {
+ namespace codegen {
+@@ -969,6 +971,7 @@
+     BankId bank = 0;
+     uint16_t entry_address = 0;
+     std::vector<uint32_t> block_ids;
++    std::vector<std::pair<uint16_t, const ir::BasicBlock*>> blocks;
+     bool may_switch_rom_bank = false;
+ };
+ 
+@@ -980,15 +983,17 @@
+                                                 const EmittedBody* current_body,
+                                                 BankId bank,
+                                                 uint16_t addr) {
++    (void)program;
+     if (current_body == nullptr || current_body->bank != bank) {
+         return nullptr;
+     }
+ 
+-    for (uint32_t block_id : current_body->block_ids) {
+-        auto block_it = program.blocks.find(block_id);
+-        if (block_it != program.blocks.end() && block_it->second.start_address == addr) {
+-            return &block_it->second;
+-        }
++    const auto& blocks = current_body->blocks;
++    auto it = std::lower_bound(
++        blocks.begin(), blocks.end(), addr,
++        [](const auto& entry, uint16_t target) { return entry.first < target; });
++    if (it != blocks.end() && it->first == addr) {
++        return it->second;
+     }
+ 
+     return nullptr;
+@@ -1107,22 +1112,19 @@
+     const std::vector<const ir::Function*>& sorted_functions,
+     std::map<std::string, std::vector<const ir::Function*>>& wrappers_by_body_name) {
+     struct DisjointSet {
+-        std::map<uint32_t, uint32_t> parent;
+-        std::map<uint32_t, size_t> size;
++        std::vector<uint32_t> parent;
++        std::vector<uint32_t> size;
+ 
+-        void add(uint32_t value) {
+-            parent.emplace(value, value);
+-            size.emplace(value, 1);
++        void init(size_t count) {
++            parent.resize(count);
++            size.assign(count, 1);
++            for (size_t i = 0; i < count; ++i) parent[i] = static_cast<uint32_t>(i);
+         }
+ 
+         uint32_t find(uint32_t value) {
+-            auto it = parent.find(value);
+-            if (it == parent.end()) {
+-                return value;
+-            }
+-            while (it->second != value) {
+-                value = it->second;
+-                it = parent.find(value);
++            while (parent[value] != value) {
++                parent[value] = parent[parent[value]];
++                value = parent[value];
+             }
+             return value;
+         }
+@@ -1141,52 +1143,61 @@
+         }
+     };
+ 
+-    std::map<uint32_t, uint32_t> representative_block_id_by_addr;
++    std::unordered_map<uint32_t, uint32_t> addr_to_idx;
++    addr_to_idx.reserve(program.blocks.size());
++    std::vector<uint32_t> idx_to_addr;
++    std::vector<uint32_t> idx_to_block_id;
++    std::vector<const ir::BasicBlock*> idx_to_block;
++    idx_to_addr.reserve(program.blocks.size());
++    idx_to_block_id.reserve(program.blocks.size());
++    idx_to_block.reserve(program.blocks.size());
+     for (const auto& [block_id, block] : program.blocks) {
+         const uint32_t full_addr = make_full_address(block.bank, block.start_address);
+-        representative_block_id_by_addr.emplace(full_addr, block_id);
++        const uint32_t next_idx = static_cast<uint32_t>(idx_to_addr.size());
++        if (addr_to_idx.emplace(full_addr, next_idx).second) {
++            idx_to_addr.push_back(full_addr);
++            idx_to_block_id.push_back(block_id);
++            idx_to_block.push_back(&block);
++        }
+     }
+ 
+     DisjointSet dsu;
+-    for (const auto& [full_addr, block_id] : representative_block_id_by_addr) {
+-        (void)block_id;
+-        dsu.add(full_addr);
+-    }
++    dsu.init(idx_to_addr.size());
+ 
+-    for (const auto& [full_addr, block_id] : representative_block_id_by_addr) {
+-        const ir::BasicBlock& block = program.blocks.at(block_id);
++    for (size_t idx = 0; idx < idx_to_block.size(); ++idx) {
++        const ir::BasicBlock& block = *idx_to_block[idx];
+         for (uint32_t succ_addr : block.successors) {
+-            auto succ_it = representative_block_id_by_addr.find(succ_addr);
+-            if (succ_it == representative_block_id_by_addr.end()) {
++            if ((succ_addr >> 16) != block.bank) {
+                 continue;
+             }
+-            if ((succ_addr >> 16) != block.bank) {
++            auto succ_it = addr_to_idx.find(succ_addr);
++            if (succ_it == addr_to_idx.end()) {
+                 continue;
+             }
+-            dsu.unite(full_addr, succ_addr);
++            dsu.unite(static_cast<uint32_t>(idx), succ_it->second);
+         }
+     }
+ 
+-    std::map<uint32_t, std::vector<uint32_t>> block_addrs_by_component;
+-    for (const auto& [full_addr, block_id] : representative_block_id_by_addr) {
+-        (void)block_id;
+-        block_addrs_by_component[dsu.find(full_addr)].push_back(full_addr);
++    std::unordered_map<uint32_t, std::vector<uint32_t>> block_indices_by_component;
++    for (size_t idx = 0; idx < idx_to_addr.size(); ++idx) {
++        block_indices_by_component[dsu.find(static_cast<uint32_t>(idx))].push_back(
++            static_cast<uint32_t>(idx));
+     }
+ 
+-    std::map<uint32_t, std::vector<const ir::Function*>> functions_by_component;
++    std::unordered_map<uint32_t, std::vector<const ir::Function*>> functions_by_component;
+     for (const ir::Function* func : sorted_functions) {
+         const uint32_t entry_addr = make_full_address(func->bank, func->entry_address);
+-        auto block_it = representative_block_id_by_addr.find(entry_addr);
+-        if (block_it == representative_block_id_by_addr.end()) {
++        auto block_it = addr_to_idx.find(entry_addr);
++        if (block_it == addr_to_idx.end()) {
+             continue;
+         }
+-        functions_by_component[dsu.find(entry_addr)].push_back(func);
++        functions_by_component[dsu.find(block_it->second)].push_back(func);
+     }
+ 
+     std::vector<EmittedBody> bodies;
+     bodies.reserve(functions_by_component.size());
+ 
+-    for (const auto& [component_root, component_funcs] : functions_by_component) {
++    for (auto& [component_root, component_funcs] : functions_by_component) {
+         if (component_funcs.empty()) {
+             continue;
+         }
+@@ -1206,21 +1217,26 @@
+         body.bank = primary_func.bank;
+         body.entry_address = primary_func.entry_address;
+ 
+-        auto blocks_it = block_addrs_by_component.find(component_root);
+-        if (blocks_it != block_addrs_by_component.end()) {
+-            std::vector<uint32_t> component_block_addrs = blocks_it->second;
+-            std::sort(component_block_addrs.begin(), component_block_addrs.end());
+-            for (uint32_t block_addr : component_block_addrs) {
+-                auto rep_it = representative_block_id_by_addr.find(block_addr);
+-                if (rep_it == representative_block_id_by_addr.end()) {
+-                    continue;
+-                }
+-                body.block_ids.push_back(rep_it->second);
++        auto blocks_it = block_indices_by_component.find(component_root);
++        if (blocks_it != block_indices_by_component.end()) {
++            auto& component_block_indices = blocks_it->second;
++            std::sort(component_block_indices.begin(), component_block_indices.end(),
++                      [&](uint32_t lhs, uint32_t rhs) {
++                          return idx_to_addr[lhs] < idx_to_addr[rhs];
++                      });
++            body.block_ids.reserve(component_block_indices.size());
++            body.blocks.reserve(component_block_indices.size());
++            for (uint32_t block_idx : component_block_indices) {
++                body.block_ids.push_back(idx_to_block_id[block_idx]);
++                body.blocks.emplace_back(idx_to_block[block_idx]->start_address,
++                                         idx_to_block[block_idx]);
+             }
+         }
+ 
++        auto& wrappers = wrappers_by_body_name[body.name];
++        wrappers.reserve(component_funcs.size());
+         for (const ir::Function* func : component_funcs) {
+-            wrappers_by_body_name[body.name].push_back(func);
++            wrappers.push_back(func);
+             body.may_switch_rom_bank = body.may_switch_rom_bank || func->may_switch_rom_bank;
+         }
+ 
+@@ -1258,14 +1274,55 @@
+     return guard.str();
+ }
+ 
+-static void emit_ir_instruction(std::ostream& out, const ir::IRInstruction& instr, 
+-                                const ir::Program& program, int indent, 
+-                                const GeneratorOptions& options,
+-                                uint16_t next_pc_val,
+-                                uint32_t group_cycles,
+-                                bool is_last_in_group,
+-                                const EmittedBody* current_body,
+-                                const std::set<std::string>& inlineable_functions);
++struct FunctionIndex {
++    struct Entry {
++        const std::string& name;
++        const ir::Function& function;
++    };
++
++    // Inlining remains disabled while correctness validation is being rebuilt.
++    std::set<std::string> inlineable;
++    std::unordered_map<uint32_t, Entry> by_address;
++
++    explicit FunctionIndex(const ir::Program& program) {
++        by_address.reserve(program.functions.size());
++        for (const auto& [name, func] : program.functions) {
++            // Preserve the first match in name order for aliased entry points.
++            by_address.emplace(make_full_address(func.bank, func.entry_address), Entry{name, func});
++        }
++    }
++
++    const Entry* find(BankId bank, uint16_t address) const {
++        auto it = by_address.find(make_full_address(bank, address));
++        return it == by_address.end() ? nullptr : &it->second;
++    }
++};
++
++// Collect dependencies alongside each independently generated body or page.
++// Normal cart builds call the shared body directly. Its PC switch already
++// handles every wrapper entry. Native bindings and debug builds keep wrappers.
++using BodyTargets = std::unordered_map<std::string_view, const std::string*>;
++struct CartReferences {
++    bool enabled = false;
++    const BodyTargets* bodies = nullptr;
++    std::set<std::string> names;
++
++    std::string call(const GeneratorOptions& options, const std::string& symbol) {
++        const auto& target = bodies ? *bodies->at(symbol) : symbol;
++        auto name = emitted_function_name(options, target);
++        if (enabled) names.insert(name);
++        return name;
++    }
++
++    void declare_in(std::string& source, size_t offset) {
++        std::string declarations;
++        for (const auto& name : names) {
++            declarations += "void " + name + "(GBContext* ctx);\n";
++        }
++        source.insert(offset, declarations);
++        names.clear();
++    }
++};
+ 
+ static void emit_ir_instruction(std::ostream& out, const ir::IRInstruction& instr, 
+                                 const ir::Program& program, int indent, 
+@@ -1273,11 +1330,21 @@
+                                 uint16_t next_pc_val,
+                                 uint32_t group_cycles,
+                                 bool is_last_in_group,
+-                                const EmittedBody* current_body = nullptr,
+-                                const std::set<std::string>& inlineable_functions = {}) {
++                                const EmittedBody* current_body,
++                                const FunctionIndex& functions, CartReferences& refs) {
+     auto emit_indent = [&out, indent]() {
+         for (int i = 0; i < indent; i++) out << "    ";
+     };
++    // Immediate bytes beyond a ROM window depend on the active mapping.
++    // Inline bodies have no next PC, so guard both possible start offsets.
++    const uint16_t pc = instr.source_address;
++    if (instr.has_source_location && pc < 0x8000 && (pc & 0x3fff) >= 0x3ffe &&
++        (!next_pc_val || !is_last_in_group || next_pc_val > ((pc & 0x4000) + 0x4000))) {
++        emit_indent();
++        out << "gbrt_execute_dispatch_fallback(ctx, gb_resolve_rom_bank(ctx, " << pc
++            << "), " << pc << ", GB_DISPATCH_FALLBACK_ADDRESS_NOT_COMPILED, 0); return;\n";
++        return;
++    }
+     auto emit_native_call_marker = [&](BankId bank, uint16_t address, uint16_t return_pc) {
+         // A rejected direct call goes back to the dispatcher. Do not leave a
+         // pending native frame for a binding in a bank that was not entered.
+@@ -1717,7 +1784,7 @@
+                         emit_indent();
+                         
+                         // Direct call
+-                        if (inlineable_functions.count(target_func)) {
++                        if (functions.inlineable.count(target_func)) {
+                             // INLINE THE FUNCTION
+                             out << "/* Inline: " << target_func << " */ {\n";
+                             const auto& func = program.functions.at(target_func);
+@@ -1729,7 +1796,7 @@
+                             uint32_t inline_cycles = 0;
+                             for (size_t k = 0; k < limit; k++) {
+                                 inline_cycles += block.instructions[k].cycles;
+-                                emit_ir_instruction(out, block.instructions[k], program, indent + 1, options, 0, 0, false, nullptr, inlineable_functions);
++                                emit_ir_instruction(out, block.instructions[k], program, indent + 1, options, 0, 0, false, nullptr, functions, refs);
+                             }
+                             if (block.instructions.size() > limit) inline_cycles += block.instructions.back().cycles;
+ 
+@@ -1744,7 +1811,7 @@
+                             emit_indent(); out << "} /* End Inline */\n";
+                         } else {
+                             out << bank_guard_prefix(tbank, target)
+-                                << emitted_function_name(options, target_func) << "(ctx);\n";
++                                << refs.call(options, target_func) << "(ctx);\n";
+                         }
+                         emit_indent();
+                         out << "return;\n";
+@@ -1832,7 +1899,7 @@
+                     }
+                     emit_indent(); out << "    if (ctx->single_step_mode) return;\n";
+                     
+-                    if (inlineable_functions.count(target_func)) {
++                    if (functions.inlineable.count(target_func)) {
+                         // INLINE THE FUNCTION
+                         emit_indent(); out << "/* Inline: " << target_func << " */ {\n";
+                         const auto& func = program.functions.at(target_func);
+@@ -1844,7 +1911,7 @@
+                         uint32_t inline_cycles = 0;
+                         for (size_t k = 0; k < limit; k++) {
+                             inline_cycles += block.instructions[k].cycles;
+-                            emit_ir_instruction(out, block.instructions[k], program, indent + 1, options, 0, 0, false, nullptr, inlineable_functions);
++                            emit_ir_instruction(out, block.instructions[k], program, indent + 1, options, 0, 0, false, nullptr, functions, refs);
+                         }
+                         if (block.instructions.size() > limit) inline_cycles += block.instructions.back().cycles;
+ 
+@@ -1859,7 +1926,7 @@
+                         emit_indent(); out << "} /* End Inline */\n";
+                     } else {
+                         emit_indent(); out << "    " << bank_guard_prefix(tbank, target)
+-                                           << emitted_function_name(options, target_func) << "(ctx);\n";
++                                           << refs.call(options, target_func) << "(ctx);\n";
+                     }
+                     
+                     emit_indent(); out << "    return;\n";
+@@ -1910,7 +1977,7 @@
+                 bool func_exists = program.functions.find(func_name) != program.functions.end();
+                 bool did_inline = false;
+ 
+-                if (func_exists && inlineable_functions.count(func_name)) {
++                if (func_exists && functions.inlineable.count(func_name)) {
+                      // INLINE THE FUNCTION
+                      // Emit ticks for group_cycles (CALL cost)
+                      if (options.emit_cycle_counting && group_cycles > 0) {
+@@ -1934,7 +2001,7 @@
+                         // Accumulate cycles but don't emit ticks per instruction (batching)
+                         inline_cycles += block.instructions[k].cycles;
+                         // Use 0 cycles for emission so it doesn't emit ticks
+-                        emit_ir_instruction(out, block.instructions[k], program, indent + 1, options, 0, 0, false, nullptr, inlineable_functions);
++                        emit_ir_instruction(out, block.instructions[k], program, indent + 1, options, 0, 0, false, nullptr, functions, refs);
+                     }
+                     // Accumulate RET cost too (usually 16) even though we don't emit it?
+                     // The real CPU does RET. We model it as part of the cost.
+@@ -1976,7 +2043,7 @@
+                     emit_indent();
+                     if (func_exists) {
+                         out << bank_guard_prefix(target_bank, target)
+-                            << emitted_function_name(options, func_name) << "(ctx);\n";
++                            << refs.call(options, func_name) << "(ctx);\n";
+                     } else {
+                         // Fallback to dispatcher (implicit by return)
+                     }
+@@ -2017,7 +2084,7 @@
+                 out << "if (" << expr << ") {\n";
+                 
+                 bool did_inline = false;
+-                if (func_exists && inlineable_functions.count(func_name)) {
++                if (func_exists && functions.inlineable.count(func_name)) {
+                      // INLINE logic
+                      if (options.emit_cycle_counting) {
+                         emit_indent(); out << "    gb_tick(ctx, " << (int)taken_cycles << ");\n";
+@@ -2035,7 +2102,7 @@
+                     uint32_t inline_cycles = 0;
+                     for (size_t k = 0; k < limit; k++) {
+                         inline_cycles += block.instructions[k].cycles;
+-                        emit_ir_instruction(out, block.instructions[k], program, indent + 1, options, 0, 0, false, nullptr, inlineable_functions);
++                        emit_ir_instruction(out, block.instructions[k], program, indent + 1, options, 0, 0, false, nullptr, functions, refs);
+                     }
+                     if (block.instructions.size() > limit) inline_cycles += block.instructions.back().cycles;
+  
+@@ -2071,7 +2138,7 @@
+                     emit_indent(); out << "    if (ctx->single_step_mode) return;\n";
+                     if (func_exists) {
+                         emit_indent(); out << "    " << bank_guard_prefix(target_bank, target)
+-                                           << emitted_function_name(options, func_name) << "(ctx);\n";
++                                           << refs.call(options, func_name) << "(ctx);\n";
+                     }
+                 }
+                 emit_indent(); out << "    return;\n";
+@@ -2138,26 +2205,18 @@
+                 // Push return address (instruction size 1)
+                 uint16_t next_pc = instr.source_address + 1;
+                 uint8_t vector = instr.dst.value.rst_vec;
+-                std::string func_name = program.make_function_name(0, vector);
+-                bool func_exists = false;
+-                for (const auto& [candidate_name, candidate_func] : program.functions) {
+-                    if (candidate_func.bank == 0 && candidate_func.entry_address == vector) {
+-                        func_name = candidate_name;
+-                        func_exists = true;
+-                        break;
+-                    }
+-                }
++                const auto* target = functions.find(0, vector);
+                 bool did_inline = false;
+ 
+-                if (func_exists && inlineable_functions.count(func_name)) {
++                if (target && functions.inlineable.count(target->name)) {
+                     if (options.emit_cycle_counting && group_cycles > 0) {
+                         emit_indent(); out << "gb_tick(ctx, " << (int)group_cycles << ");\n";
+                         emit_indent(); out << "if (gbrt_generated_safepoint(ctx)) return;\n";
+                     }
+                     emit_indent(); out << "if (ctx->single_step_mode) return;\n";
+-                    out << "/* Inline: " << func_name << " */ {\n";
++                    out << "/* Inline: " << target->name << " */ {\n";
+ 
+-                    const auto& func = program.functions.at(func_name);
++                    const auto& func = target->function;
+                     const auto& block = program.blocks.at(func.block_ids[0]);
+ 
+                     size_t limit = block.instructions.size();
+@@ -2177,7 +2236,7 @@
+                                             0,
+                                             false,
+                                             nullptr,
+-                                            inlineable_functions);
++                                            functions, refs);
+                     }
+                     if (block.instructions.size() > limit) {
+                         inline_cycles += block.instructions.back().cycles;
+@@ -2215,8 +2274,8 @@
+ 
+                     emit_indent(); out << "if (ctx->single_step_mode) return;\n";
+                     emit_indent();
+-                    if (func_exists) {
+-                        out << emitted_function_name(options, func_name) << "(ctx);\n";
++                    if (target) {
++                        out << refs.call(options, target->name) << "(ctx);\n";
+                     } else {
+                         out << "/* Fallback to dispatcher */\n";
+                     }
+@@ -2475,6 +2534,15 @@
+ 
+     // In correctness mode, advance PC/timing after every non-control-flow instruction.
+     if (!is_control_flow) {
++        // Share the common instruction epilogue within each cart object.
++        // A timed bus access has already committed its cycles.
++        if (refs.enabled && is_last_in_group && next_pc_val != 0 &&
++            options.emit_cycle_counting && instr.cycles > 0) {
++            emit_indent();
++            out << "if (recomp_cart_step(ctx, " << next_pc_val << ", "
++                << (owns_cycle_timing ? 0 : (int)instr.cycles) << ")) return;\n";
++            return;
++        }
+         if (next_pc_val != 0) {
+             emit_indent();
+             out << "ctx->pc = 0x" << std::hex << next_pc_val << std::dec << ";\n";
+@@ -2498,6 +2566,15 @@
+                                 const uint8_t* rom_data,
+                                 size_t rom_size,
+                                 const GeneratorOptions& options) {
++    return generate_cart_output(program, rom_data, rom_size, options, {});
++}
++
++GeneratedOutput generate_cart_output(const ir::Program& program,
++                                     const uint8_t* rom_data,
++                                     size_t rom_size,
++                                     const GeneratorOptions& options,
++                                     const CartChunkWriter& write_chunk,
++                                     const ir::CartInstructions* input) {
+     GeneratedOutput output;
+     output.has_native_patch = options.native_patch.enabled;
+     const std::string rom_sha256 = sha256_hex(rom_data, rom_size);
+@@ -2527,6 +2604,14 @@
+     internal_header_ss << "#ifndef " << options.output_prefix << "_INTERNAL_H\n";
+     internal_header_ss << "#define " << options.output_prefix << "_INTERNAL_H\n\n";
+     internal_header_ss << "#include \"" << options.output_prefix << ".h\"\n\n";
++    if (write_chunk) {
++        internal_header_ss <<
++            "static int recomp_cart_step(GBContext* ctx, uint16_t pc, unsigned cycles) {\n"
++            "    ctx->pc = pc;\n"
++            "    if (cycles) gb_tick(ctx, cycles);\n"
++            "    return gbrt_generated_safepoint(ctx) || ctx->single_step_mode;\n"
++            "}\n\n";
++    }
+     internal_header_ss << "#if defined(__GNUC__) || defined(__clang__)\n";
+     internal_header_ss << "#define GBRECOMP_EXPECT(value, expected) "
+                           "__builtin_expect((value), (expected))\n";
+@@ -2743,9 +2828,11 @@
+         internal_header_ss << "\n";
+     }
+ 
+-    for (const auto& [name, func] : program.functions) {
+-        internal_header_ss << "void " << emitted_function_name(options, func.name)
+-                           << "(GBContext* ctx);\n";
++    if (!write_chunk) {
++        for (const auto& [name, func] : program.functions) {
++            internal_header_ss << "void " << emitted_function_name(options, func.name)
++                               << "(GBContext* ctx);\n";
++        }
+     }
+     if (options.native_patch.enabled) {
+         internal_header_ss << "\n";
+@@ -2779,6 +2866,8 @@
+                   return lhs->name < rhs->name;
+               });
+ 
++    // Cart builds have no consumer for the SDK header or metadata JSON.
++    if (!write_chunk || options.native_patch.enabled) {
+     std::string native_macro_prefix = options.output_prefix;
+     std::transform(native_macro_prefix.begin(), native_macro_prefix.end(),
+                    native_macro_prefix.begin(), [](unsigned char ch) {
+@@ -3047,6 +3136,7 @@
+         metadata_ss.str(),
+         false,
+     });
++    }
+ 
+     if (options.native_patch.enabled) {
+         output.extra_files.push_back({
+@@ -3131,10 +3221,42 @@
+     // Generate dispatch after we resolve the reachable PC map.
+     source_ss << "/* Bank dispatch - routes calls to the correct bank function */\n";
+     
+-    // Disable function inlining while correctness validation is being rebuilt.
+-    std::set<std::string> inlineable_functions;
++    const FunctionIndex functions(program);
++    std::map<std::string, std::vector<const ir::Function*>> wrappers_by_body_name;
++    std::vector<EmittedBody> emitted_bodies = build_emitted_bodies(
++        program, sorted_functions, wrappers_by_body_name);
++    const bool direct_bodies = write_chunk && !options.native_patch.enabled && !options.debug_mode;
++    BodyTargets targets_by_name;
++    std::vector<size_t> emitted_body_sources;
++    emitted_body_sources.reserve(emitted_bodies.size());
++    if (direct_bodies) {
++        targets_by_name.reserve(program.functions.size());
++    }
++    for (size_t body_idx = 0; body_idx < emitted_bodies.size(); ++body_idx) {
++        auto wrappers_it = wrappers_by_body_name.find(emitted_bodies[body_idx].name);
++        if (wrappers_it == wrappers_by_body_name.end() || wrappers_it->second.empty()) {
++            continue;
++        }
++        emitted_body_sources.push_back(body_idx);
++        if (direct_bodies) {
++            const std::string* body_name_ptr = &emitted_bodies[body_idx].name;
++            for (const auto* func : wrappers_it->second) {
++                targets_by_name.emplace(func->name, body_name_ptr);
++            }
++        }
++    }
++    ir::CartInstructions::BlockIndex block_index;
++    if (input) {
++        block_index.build(program, *input);
++    }
++    const bool fast_cart_dispatch = input && !options.debug_mode;
+     
+     auto collect_dispatchable_pcs = [&](const ir::Function& func) {
++        if (input) {
++            std::vector<uint16_t> pcs;
++            input->collect_dispatch_pcs(block_index, func, pcs);
++            return std::set<uint16_t>(pcs.begin(), pcs.end());
++        }
+         std::set<uint16_t> dispatchable_pcs;
+         std::set<uint16_t> available_pcs;
+         std::set<uint32_t> current_function_blocks;
+@@ -3242,17 +3364,149 @@
+         }
+     };
+     std::map<uint16_t, std::vector<DispatchEntry>> addr_to_funcs;
++    std::vector<std::vector<const ir::Function*>> fast_addr_to_funcs;
++    std::vector<std::vector<uint16_t>> extra_wrapper_pcs;
+ 
+-    for (const auto& [name, func] : program.functions) {
+-        std::set<uint16_t> function_pcs = collect_dispatchable_pcs(func);
++    if (fast_cart_dispatch) {
++        // Deduplicate block-level work across overlapping functions in each bank:
++        // every decoded instruction in a block is claimed by the single winning
++        // function (highest entry_address, then lexicographically smallest name)
++        // among functions referencing that block. Functions with empty blocks or
++        // blocks outside their body fall back to exact per-function PC collection.
++        fast_addr_to_funcs.resize(65536);
++        extra_wrapper_pcs.resize(emitted_bodies.size());
++
++        std::vector<uint32_t> block_body_idx(block_index.by_id.size(), UINT32_MAX);
++        std::unordered_map<const ir::Function*, uint32_t> func_body_idx;
++        func_body_idx.reserve(program.functions.size());
++        for (uint32_t body_idx = 0; body_idx < emitted_bodies.size(); ++body_idx) {
++            const auto& body = emitted_bodies[body_idx];
++            for (uint32_t bid : body.block_ids) {
++                if (bid < block_body_idx.size()) block_body_idx[bid] = body_idx;
++            }
++            auto wit = wrappers_by_body_name.find(body.name);
++            if (wit != wrappers_by_body_name.end()) {
++                for (const ir::Function* wf : wit->second) {
++                    func_body_idx.emplace(wf, body_idx);
++                }
++            }
++        }
+ 
+-        for (uint16_t pc_addr : function_pcs) {
+-            addr_to_funcs[pc_addr].push_back({
+-                func.bank,
+-                func.name,
+-                func.entry_address,
+-                pc_addr == func.entry_address,
+-            });
++        auto beats = [](const ir::Function* cand, const ir::Function* cur) {
++            if (!cur) return true;
++            if (cand->entry_address != cur->entry_address) {
++                return cand->entry_address > cur->entry_address;
++            }
++            return cand->name < cur->name;
++        };
++
++        std::vector<const ir::Function*> bank_winner(65536, nullptr);
++        std::vector<uint16_t> touched_pcs;
++        touched_pcs.reserve(4096);
++        std::vector<const ir::Function*> best_for_block(block_index.by_id.size(), nullptr);
++        std::vector<uint32_t> touched_blocks;
++        touched_blocks.reserve(4096);
++        std::vector<uint16_t> exact_pcs;
++
++        auto record_winner = [&](uint16_t pc, const ir::Function* cand) {
++            const ir::Function*& slot = bank_winner[pc];
++            if (!slot) {
++                touched_pcs.push_back(pc);
++                slot = cand;
++            } else if (beats(cand, slot)) {
++                slot = cand;
++            }
++        };
++
++        for (size_t i = 0; i < sorted_functions.size(); ) {
++            const BankId bank = sorted_functions[i]->bank;
++            size_t end = i + 1;
++            while (end < sorted_functions.size() && sorted_functions[end]->bank == bank) {
++                ++end;
++            }
++            for (size_t j = i; j < end; ++j) {
++                const ir::Function* func = sorted_functions[j];
++                record_winner(func->entry_address, func);
++                uint32_t body_idx = UINT32_MAX;
++                auto fbit = func_body_idx.find(func);
++                if (fbit != func_body_idx.end()) {
++                    body_idx = fbit->second;
++                    extra_wrapper_pcs[body_idx].push_back(func->entry_address);
++                }
++                bool needs_exact = false;
++                for (uint32_t bid : func->block_ids) {
++                    if (bid >= block_index.by_id.size()) {
++                        needs_exact = true;
++                        continue;
++                    }
++                    const ir::BasicBlock* blk = block_index.by_id[bid];
++                    if (!blk || !block_index.has_start_instr[bid] || blk->bank != bank ||
++                        (body_idx != UINT32_MAX && block_body_idx[bid] != body_idx)) {
++                        needs_exact = true;
++                    }
++                    const ir::Function*& bslot = best_for_block[bid];
++                    if (!bslot) {
++                        touched_blocks.push_back(bid);
++                        bslot = func;
++                    } else if (beats(func, bslot)) {
++                        bslot = func;
++                    }
++                }
++                if (needs_exact) {
++                    input->collect_dispatch_pcs(block_index, *func, exact_pcs);
++                    for (uint16_t pc : exact_pcs) {
++                        record_winner(pc, func);
++                    }
++                    if (body_idx != UINT32_MAX) {
++                        auto& dst = extra_wrapper_pcs[body_idx];
++                        dst.insert(dst.end(), exact_pcs.begin(), exact_pcs.end());
++                    }
++                }
++            }
++            for (uint32_t bid : touched_blocks) {
++                const ir::Function* winner = best_for_block[bid];
++                best_for_block[bid] = nullptr;
++                if (bid < input->indices.size()) {
++                    for (size_t idx : input->indices[bid]) {
++                        if (idx < input->decoded.size()) {
++                            record_winner(input->decoded[idx].address, winner);
++                        }
++                    }
++                }
++            }
++            touched_blocks.clear();
++            for (uint16_t pc : touched_pcs) {
++                fast_addr_to_funcs[pc].push_back(bank_winner[pc]);
++                bank_winner[pc] = nullptr;
++            }
++            touched_pcs.clear();
++            i = end;
++        }
++        if (direct_bodies) {
++            wrappers_by_body_name.clear();
++        }
++    } else {
++        // Cart functions arrive in bank order. Keep just the first target in
++        // DispatchEntry sort order for each (bank, PC), even for overlapping
++        // functions. Preserve the full candidate list for debug diagnostics.
++        for (const auto* function : sorted_functions) {
++            const auto& func = *function;
++            std::set<uint16_t> function_pcs = collect_dispatchable_pcs(func);
++
++            for (uint16_t pc_addr : function_pcs) {
++                auto& targets = addr_to_funcs[pc_addr];
++                DispatchEntry candidate{
++                    func.bank,
++                    func.name,
++                    func.entry_address,
++                    pc_addr == func.entry_address,
++                };
++                if (input && !options.debug_mode && !targets.empty() && targets.back().bank == func.bank) {
++                    if (candidate < targets.back()) targets.back() = std::move(candidate);
++                } else {
++                    targets.push_back(std::move(candidate));
++                }
++            }
+         }
+     }
+ 
+@@ -3275,10 +3529,19 @@
+ 
+         uint32_t overlay_end = static_cast<uint32_t>(overlay.ram_addr) +
+                                static_cast<uint32_t>(overlay.bytes.size());
+-        for (const auto& [addr, funcs] : addr_to_funcs) {
+-            (void)funcs;
+-            if (addr >= overlay.ram_addr && static_cast<uint32_t>(addr) < overlay_end) {
+-                compiled_overlay.dispatch_addrs.push_back(addr);
++        if (fast_cart_dispatch) {
++            const uint32_t limit = std::min<uint32_t>(overlay_end, 65536u);
++            for (uint32_t a = overlay.ram_addr; a < limit; ++a) {
++                if (!fast_addr_to_funcs[a].empty()) {
++                    compiled_overlay.dispatch_addrs.push_back(static_cast<uint16_t>(a));
++                }
++            }
++        } else {
++            for (const auto& [addr, funcs] : addr_to_funcs) {
++                (void)funcs;
++                if (addr >= overlay.ram_addr && static_cast<uint32_t>(addr) < overlay_end) {
++                    compiled_overlay.dispatch_addrs.push_back(addr);
++                }
+             }
+         }
+ 
+@@ -3301,7 +3564,91 @@
+         return name_ss.str();
+     };
+ 
++    CartReferences chunk_refs;
++    const size_t dispatch_chunk_target_bytes = GENERATED_CHUNK_TARGET_BYTES;
++    const std::string dispatch_chunk_preamble =
++        "/* Generated by gbrecomp from " + program.rom_name + " */\n"
++        "#include \"" + internal_header_file + "\"\n\n";
++    std::string current_dispatch_chunk = dispatch_chunk_preamble;
++    size_t dispatch_chunk_index = 0;
++    auto flush_dispatch_chunk = [&]() {
++        if (current_dispatch_chunk.size() <= dispatch_chunk_preamble.size()) {
++            return;
++        }
++        const auto filename = options.output_prefix + "_dispatch_chunk_" + std::to_string(dispatch_chunk_index++) + ".c";
++        if (write_chunk) {
++            chunk_refs.declare_in(current_dispatch_chunk, dispatch_chunk_preamble.size());
++            write_chunk(filename, current_dispatch_chunk, false);
++        } else {
++            output.extra_files.push_back({filename, std::move(current_dispatch_chunk), true});
++        }
++        current_dispatch_chunk = dispatch_chunk_preamble;
++    };
++
++    std::vector<uint8_t> dispatch_pages;
++    std::map<uint8_t, CartReferences> page_refs;
+     std::map<uint8_t, std::ostringstream> dispatch_page_sources;
++    if (fast_cart_dispatch) {
++        dispatch_pages.reserve(256);
++        std::ostringstream page_ss;
++        CartReferences refs;
++        refs.enabled = static_cast<bool>(write_chunk);
++        refs.bodies = direct_bodies ? &targets_by_name : nullptr;
++        for (uint32_t page_u32 = 0; page_u32 < 256u; ++page_u32) {
++            const uint8_t page = static_cast<uint8_t>(page_u32);
++            bool page_started = false;
++            const uint32_t base = page_u32 << 8;
++            for (uint32_t offset = 0; offset < 256u; ++offset) {
++                auto& funcs = fast_addr_to_funcs[base + offset];
++                if (funcs.empty()) continue;
++                const uint16_t addr = static_cast<uint16_t>(base + offset);
++                if (!page_started) {
++                    page_started = true;
++                    page_ss.str(std::string());
++                    page_ss.clear();
++                    refs.names.clear();
++                    page_ss << "void " << dispatch_page_name(page) << "(GBContext* ctx, uint16_t addr, uint16_t bank) {\n";
++                    page_ss << "    switch (addr) {\n";
++                }
++                page_ss << "        case 0x" << std::hex << std::setfill('0') << std::setw(4)
++                        << addr << std::dec << ":\n";
++                bool validation_needed = addr < 0x8000;
++                if (funcs.size() == 1 && !validation_needed) {
++                    const auto* entry = funcs[0];
++                    page_ss << "            " << refs.call(options, entry->name)
++                            << "(ctx); break;\n";
++                } else {
++                    page_ss << "            switch (bank) {\n";
++                    for (const auto* entry : funcs) {
++                        page_ss << "                case " << (int)entry->bank << ": "
++                                << refs.call(options, entry->name)
++                                << "(ctx); break;\n";
++                    }
++                    page_ss << "                default: gbrt_execute_dispatch_fallback("
++                            << "ctx, bank, addr, GB_DISPATCH_FALLBACK_BANK_NOT_COMPILED, "
++                            << funcs.size() << "); break;\n";
++                    page_ss << "            }\n";
++                    page_ss << "            break;\n";
++                }
++                std::vector<const ir::Function*>().swap(funcs);
++            }
++            if (page_started) {
++                dispatch_pages.push_back(page);
++                page_ss << "        default: gbrt_execute_dispatch_fallback("
++                        << "ctx, bank, addr, GB_DISPATCH_FALLBACK_ADDRESS_NOT_COMPILED, 0); break;\n";
++                page_ss << "    }\n";
++                page_ss << "}\n\n";
++                const std::string page_source = page_ss.str();
++                if (current_dispatch_chunk.size() + page_source.size() > dispatch_chunk_target_bytes) {
++                    flush_dispatch_chunk();
++                }
++                if (write_chunk) chunk_refs.names.merge(refs.names);
++                current_dispatch_chunk += page_source;
++            }
++        }
++        flush_dispatch_chunk();
++        std::vector<std::vector<const ir::Function*>>().swap(fast_addr_to_funcs);
++    } else {
+     for (auto& [addr, funcs] : addr_to_funcs) {
+         std::sort(funcs.begin(), funcs.end());
+         funcs.erase(std::unique(funcs.begin(), funcs.end()), funcs.end());
+@@ -3325,6 +3672,9 @@
+ 
+         uint8_t page = static_cast<uint8_t>(addr >> 8);
+         auto& page_ss = dispatch_page_sources[page];
++        auto& refs = page_refs[page];
++        refs.enabled = static_cast<bool>(write_chunk);
++        refs.bodies = direct_bodies ? &targets_by_name : nullptr;
+         if (page_ss.tellp() == std::streampos(0)) {
+             page_ss << "void " << dispatch_page_name(page) << "(GBContext* ctx, uint16_t addr, uint16_t bank) {\n";
+             page_ss << "    switch (addr) {\n";
+@@ -3338,7 +3688,7 @@
+         
+         if (funcs.size() == 1 && !validation_needed) {
+             const auto& entry = funcs[0];
+-            if (inlineable_functions.count(entry.name)) {
++            if (functions.inlineable.count(entry.name)) {
+                 // INLINE IN DISPATCH
+                 page_ss << "            /* Inline: " << entry.name << " */ {\n";
+                 const auto& func = program.functions.at(entry.name);
+@@ -3350,7 +3700,7 @@
+                 uint32_t inline_cycles = 0;
+                 for (size_t k = 0; k < limit; k++) {
+                     inline_cycles += block.instructions[k].cycles;
+-                    emit_ir_instruction(page_ss, block.instructions[k], program, 3, options, 0, 0, false, nullptr, inlineable_functions);
++                    emit_ir_instruction(page_ss, block.instructions[k], program, 3, options, 0, 0, false, nullptr, functions, refs);
+                 }
+                 if (block.instructions.size() > limit) inline_cycles += block.instructions.back().cycles;
+ 
+@@ -3362,13 +3712,13 @@
+                 }
+                 page_ss << "            } break;\n";
+             } else {
+-                page_ss << "            " << emitted_function_name(options, entry.name)
++                page_ss << "            " << refs.call(options, entry.name)
+                         << "(ctx); break;\n";
+             }
+         } else {
+             page_ss << "            switch (bank) {\n";
+             for (const auto& entry : funcs) {
+-                if (inlineable_functions.count(entry.name)) {
++                if (functions.inlineable.count(entry.name)) {
+                     // INLINE IN DISPATCH (BANKED)
+                     page_ss << "                case " << (int)entry.bank << ": {\n";
+                     page_ss << "                    /* Inline: " << entry.name << " */\n";
+@@ -3381,7 +3731,7 @@
+                     uint32_t inline_cycles = 0;
+                     for (size_t k = 0; k < limit; k++) {
+                         inline_cycles += block.instructions[k].cycles;
+-                        emit_ir_instruction(page_ss, block.instructions[k], program, 5, options, 0, 0, false, nullptr, inlineable_functions);
++                        emit_ir_instruction(page_ss, block.instructions[k], program, 5, options, 0, 0, false, nullptr, functions, refs);
+                     }
+                     if (block.instructions.size() > limit) inline_cycles += block.instructions.back().cycles;
+ 
+@@ -3394,7 +3744,7 @@
+                     page_ss << "                } break;\n";
+                 } else {
+                     page_ss << "                case " << (int)entry.bank << ": "
+-                            << emitted_function_name(options, entry.name)
++                            << refs.call(options, entry.name)
+                             << "(ctx); break;\n";
+                 }
+             }
+@@ -3405,26 +3755,15 @@
+             page_ss << "            break;\n";
+         }
+     }
+-
+-    const size_t dispatch_chunk_target_bytes = GENERATED_CHUNK_TARGET_BYTES;
+-    const std::string dispatch_chunk_preamble =
+-        "/* Generated by gbrecomp from " + program.rom_name + " */\n"
+-        "#include \"" + internal_header_file + "\"\n\n";
+-    std::string current_dispatch_chunk = dispatch_chunk_preamble;
+-    size_t dispatch_chunk_index = 0;
+-    auto flush_dispatch_chunk = [&]() {
+-        if (current_dispatch_chunk.size() <= dispatch_chunk_preamble.size()) {
+-            return;
+-        }
+-        output.extra_files.push_back({
+-            options.output_prefix + "_dispatch_chunk_" + std::to_string(dispatch_chunk_index++) + ".c",
+-            current_dispatch_chunk,
+-            true,
+-        });
+-        current_dispatch_chunk = dispatch_chunk_preamble;
+-    };
+-
++    addr_to_funcs.clear();
++    dispatch_pages.reserve(dispatch_page_sources.size());
+     for (const auto& [page, unused] : dispatch_page_sources) {
++        (void)unused;
++        dispatch_pages.push_back(page);
++    }
++    }
++
++    for (uint8_t page : dispatch_pages) {
+         source_ss << "void " << dispatch_page_name(page) << "(GBContext* ctx, uint16_t addr, uint16_t bank);\n";
+     }
+     source_ss << "\n";
+@@ -3478,22 +3817,29 @@
+         source_ss << "}\n\n";
+     }
+ 
+-    for (auto& [page, page_ss] : dispatch_page_sources) {
+-        page_ss << "        default: gbrt_execute_dispatch_fallback("
+-                << "ctx, bank, addr, GB_DISPATCH_FALLBACK_ADDRESS_NOT_COMPILED, 0); break;\n";
+-        page_ss << "    }\n";
+-        page_ss << "}\n\n";
+-        const std::string page_source = page_ss.str();
+-        if (current_dispatch_chunk.size() + page_source.size() > dispatch_chunk_target_bytes) {
+-            flush_dispatch_chunk();
+-        }
+-        current_dispatch_chunk += page_source;
++    if (!fast_cart_dispatch) {
++        for (auto& [page, page_ss] : dispatch_page_sources) {
++            page_ss << "        default: gbrt_execute_dispatch_fallback("
++                    << "ctx, bank, addr, GB_DISPATCH_FALLBACK_ADDRESS_NOT_COMPILED, 0); break;\n";
++            page_ss << "    }\n";
++            page_ss << "}\n\n";
++            const std::string page_source = page_ss.str();
++            page_ss.str(std::string());
++            if (current_dispatch_chunk.size() + page_source.size() > dispatch_chunk_target_bytes) {
++                flush_dispatch_chunk();
++            }
++            if (write_chunk) chunk_refs.names.merge(page_refs[page].names);
++            page_refs[page].names.clear();
++            current_dispatch_chunk += page_source;
++        }
++        flush_dispatch_chunk();
++        dispatch_page_sources.clear();
++        page_refs.clear();
+     }
+-    flush_dispatch_chunk();
+ 
+     source_ss << "void " << dispatch_function_name(options) << "(GBContext* ctx, uint16_t addr) {\n";
+     source_ss << "    ctx->pc = addr;\n";
+-    source_ss << "    while (!ctx->stopped && !ctx->halted) {\n";
++    source_ss << "    while (!ctx->stopped && !ctx->halted && !ctx->halt_bug) {\n";
+     source_ss << "        gbrt_note_generated_indirect_dispatch(ctx);\n";
+     source_ss << "        addr = ctx->pc;\n";
+     source_ss << "        uint16_t bank = gb_resolve_rom_bank(ctx, addr);\n";
+@@ -3536,7 +3882,7 @@
+     source_ss << "            continue;\n";
+     source_ss << "        }\n";
+     source_ss << "        switch (addr >> 8) {\n";
+-    for (const auto& [page, unused] : dispatch_page_sources) {
++    for (uint8_t page : dispatch_pages) {
+         source_ss << "            case 0x" << std::hex << std::setfill('0') << std::setw(2)
+                   << (int)page << std::dec << ": "
+                   << dispatch_page_name(page) << "(ctx, addr, bank); break;\n";
+@@ -3562,27 +3908,35 @@
+         if (current_chunk.size() <= chunk_preamble.size()) {
+             return;
+         }
+-        output.extra_files.push_back({
+-            options.output_prefix + "_funcs_" + std::to_string(chunk_index++) + ".c",
+-            current_chunk,
+-            true,
+-        });
++        const auto filename = options.output_prefix + "_funcs_" + std::to_string(chunk_index++) + ".c";
++        if (write_chunk) {
++            chunk_refs.declare_in(current_chunk, chunk_preamble.size());
++            write_chunk(filename, current_chunk, true);
++        } else {
++            output.extra_files.push_back({filename, std::move(current_chunk), true});
++        }
+         current_chunk = chunk_preamble;
+     };
+ 
+-    std::map<std::string, std::vector<const ir::Function*>> wrappers_by_body_name;
+-    std::vector<EmittedBody> emitted_bodies = build_emitted_bodies(
+-        program, sorted_functions, wrappers_by_body_name);
+     std::map<std::string, std::set<uint16_t>> wrapper_dispatchable_pcs_by_body_name;
+-    for (const auto& [body_name, wrappers] : wrappers_by_body_name) {
+-        std::set<uint16_t>& pcs = wrapper_dispatchable_pcs_by_body_name[body_name];
+-        for (const ir::Function* wrapper_func : wrappers) {
+-            std::set<uint16_t> wrapper_pcs = collect_dispatchable_pcs(*wrapper_func);
+-            pcs.insert(wrapper_pcs.begin(), wrapper_pcs.end());
++    if (!fast_cart_dispatch) {
++        for (const auto& [body_name, wrappers] : wrappers_by_body_name) {
++            std::set<uint16_t>& pcs = wrapper_dispatchable_pcs_by_body_name[body_name];
++            for (const ir::Function* wrapper_func : wrappers) {
++                std::set<uint16_t> wrapper_pcs = collect_dispatchable_pcs(*wrapper_func);
++                pcs.insert(wrapper_pcs.begin(), wrapper_pcs.end());
++            }
+         }
+     }
+ 
+-    auto emit_body_source = [&](const EmittedBody& body) {
++    struct BodySource {
++        std::string text;
++        CartReferences refs;
++    };
++    auto emit_body_source = [&](size_t body_idx) {
++        const EmittedBody& body = emitted_bodies[body_idx];
++        CartReferences refs{static_cast<bool>(write_chunk),
++                            direct_bodies ? &targets_by_name : nullptr, {}};
+         std::ostringstream func_ss;
+         bool body_has_native_binding = false;
+         auto body_wrappers_it = wrappers_by_body_name.find(body.name);
+@@ -3603,41 +3957,58 @@
+             func_ss << std::hex << std::setfill('0') << std::setw(2) << (int)body.bank << ":";
+         }
+         func_ss << std::hex << std::setfill('0') << std::setw(4) << body.entry_address << std::dec << " */\n";
+-        func_ss << "static void " << emitted_function_name(options, body.name) << "(GBContext* ctx) {\n";
++        func_ss << (direct_bodies ? "void " : "static void ")
++                << emitted_function_name(options, body.name) << "(GBContext* ctx) {\n";
+         func_ss << "    gbrt_note_generated_direct_transition(ctx);\n";
+ 
+-        std::vector<uint32_t> sorted_block_ids = body.block_ids;
+-        std::sort(sorted_block_ids.begin(), sorted_block_ids.end(),
+-            [&program](uint32_t a, uint32_t b) {
+-                auto it_a = program.blocks.find(a);
+-                auto it_b = program.blocks.find(b);
+-                if (it_a == program.blocks.end()) return false;
+-                if (it_b == program.blocks.end()) return true;
+-                return it_a->second.start_address < it_b->second.start_address;
+-            });
++        auto find_block_label = [&](uint16_t addr) -> const std::string* {
++            const ir::BasicBlock* b = find_block_in_body(program, &body, body.bank, addr);
++            return b ? &b->label : nullptr;
++        };
+ 
+-        std::map<uint16_t, std::string> block_labels_by_addr;
+-        for (uint32_t block_id : sorted_block_ids) {
+-            auto it = program.blocks.find(block_id);
+-            if (it == program.blocks.end()) continue;
+-            block_labels_by_addr[it->second.start_address] = it->second.label;
+-        }
+-        std::set<uint16_t> dispatchable_pcs = collect_dispatchable_pcs_for_body(program, body);
+-        auto wrapper_pcs_it = wrapper_dispatchable_pcs_by_body_name.find(body.name);
+-        if (wrapper_pcs_it != wrapper_dispatchable_pcs_by_body_name.end()) {
+-            dispatchable_pcs.insert(wrapper_pcs_it->second.begin(), wrapper_pcs_it->second.end());
++        std::vector<uint16_t> dispatchable_pcs;
++        if (input) {
++            input->collect_dispatch_pcs(block_index, body, dispatchable_pcs);
++            if (fast_cart_dispatch) {
++                const auto& extra = extra_wrapper_pcs[body_idx];
++                if (!extra.empty()) {
++                    dispatchable_pcs.insert(dispatchable_pcs.end(), extra.begin(), extra.end());
++                    std::sort(dispatchable_pcs.begin(), dispatchable_pcs.end());
++                    dispatchable_pcs.erase(
++                        std::unique(dispatchable_pcs.begin(), dispatchable_pcs.end()),
++                        dispatchable_pcs.end());
++                }
++            } else {
++                auto wrapper_pcs_it = wrapper_dispatchable_pcs_by_body_name.find(body.name);
++                if (wrapper_pcs_it != wrapper_dispatchable_pcs_by_body_name.end()) {
++                    dispatchable_pcs.insert(dispatchable_pcs.end(),
++                                            wrapper_pcs_it->second.begin(),
++                                            wrapper_pcs_it->second.end());
++                    std::sort(dispatchable_pcs.begin(), dispatchable_pcs.end());
++                    dispatchable_pcs.erase(
++                        std::unique(dispatchable_pcs.begin(), dispatchable_pcs.end()),
++                        dispatchable_pcs.end());
++                }
++            }
++        } else {
++            std::set<uint16_t> pcs_set = collect_dispatchable_pcs_for_body(program, body);
++            auto wrapper_pcs_it = wrapper_dispatchable_pcs_by_body_name.find(body.name);
++            if (wrapper_pcs_it != wrapper_dispatchable_pcs_by_body_name.end()) {
++                pcs_set.insert(wrapper_pcs_it->second.begin(), wrapper_pcs_it->second.end());
++            }
++            dispatchable_pcs.assign(pcs_set.begin(), pcs_set.end());
+         }
+         const bool entry_only_resume =
+-            dispatchable_pcs.size() == 1 && *dispatchable_pcs.begin() == body.entry_address;
++            dispatchable_pcs.size() == 1 && dispatchable_pcs.front() == body.entry_address;
+ 
+         if (!entry_only_resume) {
+             func_ss << "    switch (ctx->pc) {\n";
+             for (uint16_t pc_addr : dispatchable_pcs) {
+-                const auto block_label_it = block_labels_by_addr.find(pc_addr);
++                const std::string* block_label = find_block_label(pc_addr);
+                 func_ss << "        case 0x" << std::hex << std::setfill('0') << std::setw(4)
+                         << pc_addr << std::dec << ": goto ";
+-                if (block_label_it != block_labels_by_addr.end()) {
+-                    func_ss << block_label_it->second;
++                if (block_label != nullptr) {
++                    func_ss << *block_label;
+                 } else {
+                     func_ss << "pc_"
+                             << std::hex << std::setfill('0') << std::setw(4)
+@@ -3649,12 +4020,11 @@
+             func_ss << "    }\n\n";
+         }
+ 
++        ir::BasicBlock scratch;
+         std::set<uint16_t> emitted_pc_labels;
+-        for (size_t block_idx = 0; block_idx < sorted_block_ids.size(); block_idx++) {
+-            uint32_t block_id = sorted_block_ids[block_idx];
+-            auto block_it = program.blocks.find(block_id);
+-            if (block_it == program.blocks.end()) continue;
+-            const ir::BasicBlock& block = block_it->second;
++        for (size_t block_idx = 0; block_idx < body.blocks.size(); block_idx++) {
++            const ir::BasicBlock& raw_block = *body.blocks[block_idx].second;
++            const auto& block = input ? input->lower(raw_block, scratch) : raw_block;
+ 
+             func_ss << block.label << ":\n";
+ 
+@@ -3662,8 +4032,9 @@
+                 const auto& ir_instr = block.instructions[i];
+ 
+                 if (ir_instr.has_source_location &&
+-                    dispatchable_pcs.count(ir_instr.source_address) > 0 &&
+-                    block_labels_by_addr.count(ir_instr.source_address) == 0 &&
++                    std::binary_search(dispatchable_pcs.begin(), dispatchable_pcs.end(),
++                                       ir_instr.source_address) &&
++                    find_block_label(ir_instr.source_address) == nullptr &&
+                     emitted_pc_labels.insert(ir_instr.source_address).second) {
+                     func_ss << "pc_" << std::hex << std::setfill('0') << std::setw(4)
+                             << ir_instr.source_address << std::dec << ":\n";
+@@ -3716,9 +4087,8 @@
+                         jump_instr->cycles_branch_taken > 0 &&
+                         jump_instr->cycles > 0) {
+                         auto label_for_addr = [&](uint16_t addr) {
+-                            auto block_label_it = block_labels_by_addr.find(addr);
+-                            if (block_label_it != block_labels_by_addr.end()) {
+-                                return block_label_it->second;
++                            if (const std::string* block_label = find_block_label(addr)) {
++                                return *block_label;
+                             }
+                             std::ostringstream label;
+                             label << "pc_" << std::hex << std::setfill('0') << std::setw(4) << addr;
+@@ -3753,7 +4123,7 @@
+                                     ir_instr.cycles,
+                                     is_last_in_group,
+                                     &body,
+-                                    inlineable_functions);
++                                    functions, refs);
+             }
+ 
+             bool falls_through = true;
+@@ -3767,87 +4137,54 @@
+             }
+ 
+             bool next_is_fallthrough = false;
+-            if (block_idx + 1 < sorted_block_ids.size()) {
+-                uint32_t next_id = sorted_block_ids[block_idx + 1];
+-                auto next_it = program.blocks.find(next_id);
+-                if (next_it != program.blocks.end() &&
+-                    next_it->second.start_address == fallthrough_addr) {
+-                    next_is_fallthrough = true;
+-                }
++            if (block_idx + 1 < body.blocks.size() &&
++                body.blocks[block_idx + 1].first == fallthrough_addr) {
++                next_is_fallthrough = true;
+             }
+ 
+             if (falls_through && !next_is_fallthrough) {
+-                bool fallthrough_exists_in_body = false;
+-                for (uint32_t fn_block_id : sorted_block_ids) {
+-                    auto fn_block_it = program.blocks.find(fn_block_id);
+-                    if (fn_block_it != program.blocks.end() &&
+-                        fn_block_it->second.start_address == fallthrough_addr) {
+-                        fallthrough_exists_in_body = true;
+-                        break;
+-                    }
+-                }
+-
+-                if (fallthrough_exists_in_body) {
+-                    auto label_it = block_labels_by_addr.find(fallthrough_addr);
+-                    if (label_it != block_labels_by_addr.end()) {
+-                        func_ss << "    goto " << label_it->second << "; /* fallthrough */\n";
+-                    } else {
+-                        func_ss << "    goto " << program.make_address_label(body.bank, fallthrough_addr)
+-                                << "; /* fallthrough */\n";
+-                    }
++                if (const std::string* block_label = find_block_label(fallthrough_addr)) {
++                    func_ss << "    goto " << *block_label << "; /* fallthrough */\n";
+                 } else {
+-                    bool found_target_func = false;
+-                    for (const auto& kv : program.functions) {
+-                        const ir::Function& target_func = kv.second;
+-                        if (target_func.bank == body.bank &&
+-                            target_func.entry_address == fallthrough_addr) {
+-                            func_ss << "    /* fallthrough to function */\n";
+-
+-                            if (inlineable_functions.count(target_func.name)) {
+-                                func_ss << "    /* Inline: " << target_func.name << " */ {\n";
+-                                const auto& block = program.blocks.at(target_func.block_ids[0]);
+-
+-                                size_t limit = block.instructions.size();
+-                                if (limit > 0 && block.instructions.back().opcode == ir::Opcode::RET) {
+-                                    limit--;
+-                                }
+-
+-                                uint32_t inline_cycles = 0;
+-                                for (size_t k = 0; k < limit; k++) {
+-                                    inline_cycles += block.instructions[k].cycles;
+-                                    emit_ir_instruction(func_ss,
+-                                                        block.instructions[k],
+-                                                        program,
+-                                                        2,
+-                                                        options,
+-                                                        0,
+-                                                        0,
+-                                                        false,
+-                                                        nullptr,
+-                                                        inlineable_functions);
+-                                }
+-                                if (block.instructions.size() > limit) {
+-                                    inline_cycles += block.instructions.back().cycles;
+-                                }
+-
+-                                func_ss << "        gb_ret(ctx);\n";
+-
+-                                if (options.emit_cycle_counting) {
+-                                    func_ss << "        gb_tick(ctx, " << (int)inline_cycles << ");\n";
+-                                    func_ss << "        if (gbrt_generated_safepoint(ctx)) return;\n";
+-                                }
+-                                func_ss << "    } /* End Inline */\n";
+-                            } else {
+-                                func_ss << "    " << emitted_function_name(options, target_func.name)
+-                                        << "(ctx);\n";
++                    if (const auto* target = functions.find(body.bank, fallthrough_addr)) {
++                        const ir::Function& target_func = target->function;
++                        func_ss << "    /* fallthrough to function */\n";
++                        if (functions.inlineable.count(target_func.name)) {
++                            func_ss << "    /* Inline: " << target_func.name << " */ {\n";
++                            const auto& block = program.blocks.at(target_func.block_ids[0]);
++                            size_t limit = block.instructions.size();
++                            if (limit > 0 && block.instructions.back().opcode == ir::Opcode::RET) {
++                                limit--;
+                             }
+-                            func_ss << "    return;\n";
+-                            found_target_func = true;
+-                            break;
++                            uint32_t inline_cycles = 0;
++                            for (size_t k = 0; k < limit; k++) {
++                                inline_cycles += block.instructions[k].cycles;
++                                emit_ir_instruction(func_ss,
++                                                    block.instructions[k],
++                                                    program,
++                                                    2,
++                                                    options,
++                                                    0,
++                                                    0,
++                                                    false,
++                                                    nullptr,
++                                                    functions, refs);
++                            }
++                            if (block.instructions.size() > limit) {
++                                inline_cycles += block.instructions.back().cycles;
++                            }
++                            func_ss << "        gb_ret(ctx);\n";
++                            if (options.emit_cycle_counting) {
++                                func_ss << "        gb_tick(ctx, " << (int)inline_cycles << ");\n";
++                                func_ss << "        if (gbrt_generated_safepoint(ctx)) return;\n";
++                            }
++                            func_ss << "    } /* End Inline */\n";
++                        } else {
++                            func_ss << "    " << refs.call(options, target_func.name)
++                                    << "(ctx);\n";
+                         }
+-                    }
+-
+-                    if (!found_target_func) {
++                        func_ss << "    return;\n";
++                    } else {
+                         func_ss << "    /* warning: fallthrough to unanalyzed code at 0x"
+                                 << std::hex << fallthrough_addr << std::dec
+                                 << " in bank " << (int)body.bank << " */\n";
+@@ -3860,7 +4197,7 @@
+         func_ss << "}\n\n";
+ 
+         auto wrappers_it = wrappers_by_body_name.find(body.name);
+-        if (wrappers_it != wrappers_by_body_name.end()) {
++        if (!direct_bodies && wrappers_it != wrappers_by_body_name.end()) {
+             for (const ir::Function* wrapper_func : wrappers_it->second) {
+                 func_ss << "void " << emitted_function_name(options, wrapper_func->name)
+                         << "(GBContext* ctx) {\n";
+@@ -3877,69 +4214,68 @@
+             }
+         }
+ 
+-        return func_ss.str();
++        return BodySource{func_ss.str(), std::move(refs)};
+     };
+ 
+-    std::vector<const EmittedBody*> emitted_body_sources;
+-    emitted_body_sources.reserve(emitted_bodies.size());
+-    for (const EmittedBody& body : emitted_bodies) {
+-        auto wrappers_it = wrappers_by_body_name.find(body.name);
+-        if (wrappers_it == wrappers_by_body_name.end() || wrappers_it->second.empty()) {
+-            continue;
+-        }
+-        emitted_body_sources.push_back(&body);
+-    }
+-
+-    std::vector<std::string> emitted_function_sources(emitted_body_sources.size());
+-    const size_t function_jobs = resolve_parallel_job_count(
+-        options.parallel_codegen_jobs, emitted_body_sources.size());
+-
+-    if (function_jobs <= 1) {
+-        for (size_t i = 0; i < emitted_body_sources.size(); ++i) {
+-            emitted_function_sources[i] = emit_body_source(*emitted_body_sources[i]);
+-        }
+-    } else {
+-        std::atomic<size_t> next_function_index{0};
+-        std::exception_ptr worker_error;
+-        std::mutex worker_error_mutex;
+-        std::vector<std::thread> workers;
+-        workers.reserve(function_jobs);
+-
+-        auto worker = [&]() {
+-            try {
+-                for (;;) {
+-                    const size_t function_index = next_function_index.fetch_add(1);
+-                    if (function_index >= emitted_body_sources.size()) {
+-                        return;
+-                    }
+-                    emitted_function_sources[function_index] =
+-                        emit_body_source(*emitted_body_sources[function_index]);
+-                }
+-            } catch (...) {
+-                std::lock_guard<std::mutex> lock(worker_error_mutex);
+-                if (!worker_error) {
+-                    worker_error = std::current_exception();
+-                }
++    // Bound outstanding source strings even for ROMs with 100k+ functions.
++    // Keep chunk boundaries independent of worker completion and batch size.
++    const size_t batch_size = write_chunk ? 256 : emitted_body_sources.size();
++    for (size_t first = 0; first < emitted_body_sources.size(); first += batch_size) {
++        const size_t count = std::min(batch_size, emitted_body_sources.size() - first);
++        std::vector<BodySource> emitted_function_sources(count);
++        const size_t function_jobs = resolve_parallel_job_count(
++            options.parallel_codegen_jobs, count);
++
++        if (function_jobs <= 1) {
++            for (size_t i = 0; i < count; ++i) {
++                emitted_function_sources[i] = emit_body_source(emitted_body_sources[first + i]);
+             }
+-        };
++        } else {
++            std::atomic<size_t> next_function_index{0};
++            std::exception_ptr worker_error;
++            std::mutex worker_error_mutex;
++            std::vector<std::thread> workers;
++            workers.reserve(function_jobs);
++
++            auto worker = [&]() {
++                try {
++                    for (;;) {
++                        const size_t function_index = next_function_index.fetch_add(1);
++                        if (function_index >= count) {
++                            return;
++                        }
++                        emitted_function_sources[function_index] =
++                            emit_body_source(emitted_body_sources[first + function_index]);
++                    }
++                } catch (...) {
++                    std::lock_guard<std::mutex> lock(worker_error_mutex);
++                    if (!worker_error) {
++                        worker_error = std::current_exception();
++                    }
++                }
++            };
+ 
+-        for (size_t i = 0; i < function_jobs; ++i) {
+-            workers.emplace_back(worker);
+-        }
+-        for (std::thread& worker_thread : workers) {
+-            worker_thread.join();
+-        }
+-        if (worker_error) {
+-            std::rethrow_exception(worker_error);
++            for (size_t i = 0; i < function_jobs; ++i) {
++                workers.emplace_back(worker);
++            }
++            for (std::thread& worker_thread : workers) {
++                worker_thread.join();
++            }
++            if (worker_error) {
++                std::rethrow_exception(worker_error);
++            }
+         }
+-    }
+ 
+-    // Emit each function with real IR code into chunked source files.
+-    for (const std::string& function_source : emitted_function_sources) {
+-        if (current_chunk.size() + function_source.size() > chunk_target_bytes) {
+-            flush_chunk();
++        // Emit each function with real IR code into chunked source files.
++        for (auto& body : emitted_function_sources) {
++            if (current_chunk.size() + body.text.size() > chunk_target_bytes) {
++                flush_chunk();
++            }
++            if (write_chunk) chunk_refs.names.merge(body.refs.names);
++            current_chunk += body.text;
++            std::string().swap(body.text);
++            body.refs.names.clear();
+         }
+-        current_chunk += function_source;
+     }
+     flush_chunk();
+     
+@@ -3988,6 +4324,8 @@
+     output.source_content = source_ss.str();
+     output.source_file = options.output_prefix + ".c";
+     
++    if (write_chunk && !options.embed_rom_data) return output;
++
+     // Generate ROM data
+     std::ostringstream rom_ss;
+     rom_ss << "/* ROM data */\n";
+@@ -4019,6 +4357,8 @@
+     output.rom_data_content = rom_ss.str();
+     output.rom_data_file = options.output_prefix + "_rom.c";
+     
++    if (write_chunk) return output;
++
+     // Generate main
+     std::ostringstream main_ss;
+     main_ss << "/* Main entry point */\n";

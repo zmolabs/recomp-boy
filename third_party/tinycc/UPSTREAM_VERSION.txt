@@ -1,0 +1,35 @@
+Upstream: https://repo.or.cz/tinycc.git
+Mirror:   https://github.com/TinyCC/tinycc/tree/3d75aa81765c1231b00a54249e3febb3619f0fb0
+Branch:   mob
+Commit:   3d75aa81765c1231b00a54249e3febb3619f0fb0
+
+Recomp Boy builds the compiler core and x86_64 or arm64 backend as libtcc.so.
+The TinyCC distribution includes COPYING (GNU LGPL 2.1). Keep the individual
+file grants, including the version 2 or later notices in the compiler core.
+arm64-gen.c carries Edmund Grimley Evans's permissive grant. elf.h and
+stab.def retain GNU C Library terms. See the root THIRD_PARTY_NOTICES.md
+and LICENSES directory.
+
+Recomp Boy replaces the upstream elfutils dwarf.h with a local subset
+of 96 numeric definitions referenced by tccdbg.c and tccrun.c. For an
+upgrade, compare the DW_* names in those two files and review any new
+uses. The first 93 definitions come from FreeBSD's elftoolchain header.
+The final three (DW_EH_PE_signed, DW_LNCT_directory_index, DW_LNCT_path)
+come from pyelftools. No additional library is needed at build time.
+
+https://github.com/freebsd/freebsd-src/blob/f22d65998fe15b6bed9c8c3a2eede25c706837e1/contrib/elftoolchain/libdwarf/dwarf.h
+SHA-256 0a1780bc0d954961f1c431c3ccf89bbeafde3c54a4479b3c8a60b8f6a9430286
+https://github.com/eliben/pyelftools/blob/ba4a2f2d4bf38a52ad4271b72042e68a10b7a852/elftools/dwarf/enums.py
+SHA-256 bfd765b0aec3893327bef37aa4c1fecef3ddbf6c96a2ffc860598a6bb78b5c3b
+
+Modified sources identify changes and dates. CMakeLists.txt is the local
+integration. To reproduce the generated tccdefs_.h from this directory
+with the included, unmodified upstream generator, run
+
+    work=$(mktemp -d)
+    cc -DC2STR conftest.c -o "$work/c2str"
+    "$work/c2str" include/tccdefs.h "$work/tccdefs_.h"
+    cmp tccdefs_.h "$work/tccdefs_.h"
+
+The SHA-256 of conftest.c is
+f7e9f80e1d50f5b255ee0c88052c8dc298f40b58162571cc09eb4c47c5e4fb90.

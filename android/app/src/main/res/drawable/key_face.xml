@@ -1,0 +1,6 @@
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:inset="3dp">
+    <shape>
+        <solid android:color="@color/slate"/>
+        <corners android:radius="10dp"/>
+    </shape>
+</inset>

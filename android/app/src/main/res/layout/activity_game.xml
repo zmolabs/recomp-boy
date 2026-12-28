@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.recompboy.ui.GameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:keepScreenOn="true">
+
+    <SurfaceView
+        android:id="@+id/gameSurface"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <com.recompboy.ui.TouchControlsView
+        android:id="@+id/touchControls"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <TextView
+        android:id="@+id/tvFastForwardBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_margin="12dp"
+        android:background="#CC1C1E26"
+        android:clickable="false"
+        android:focusable="false"
+        android:fontFamily="monospace"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="4dp"
+        android:textColor="#FFFFFF"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/hudButtons"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_margin="12dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btnHudFastForward"
+            style="@style/ShelfKey"
+            android:focusable="false"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_marginEnd="8dp"
+            android:alpha="0.78"
+            android:backgroundTint="#393950"
+            android:minWidth="48dp"
+            android:paddingHorizontal="12dp"
+            android:text="@string/hud_ff_label"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btnHudMenu"
+            style="@style/ShelfKey"
+            android:focusable="false"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:alpha="0.78"
+            android:backgroundTint="#95204B"
+            android:minWidth="48dp"
+            android:paddingHorizontal="12dp"
+            android:text="@string/menu"
+            android:textColor="#FFFFFF"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <com.recompboy.ui.RewindOverlayView
+        android:id="@+id/rewindOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+    <com.recompboy.ui.GuideOverlayView
+        android:id="@+id/guideOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+
+</com.recompboy.ui.GameLayout>

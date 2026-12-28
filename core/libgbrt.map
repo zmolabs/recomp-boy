@@ -1,0 +1,13 @@
+LIBGBRT_1.0 {
+    global:
+        gb_*;
+        gbrt_*;
+        ppu_*;
+        audio_stats_*;
+        g_audio_stats;
+        g_joypad_buttons;
+        g_joypad_dpad;
+        recomp_*;
+    local:
+        *;
+};

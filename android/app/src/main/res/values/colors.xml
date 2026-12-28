@@ -1,0 +1,11 @@
+<resources>
+    <color name="ink">#25273D</color>
+    <color name="slate">#3C405B</color>
+    <color name="muted">#565A70</color>
+    <color name="shell">#E9E8E1</color>
+    <color name="paper">#F8F7F2</color>
+    <color name="line">#D7D6D2</color>
+    <color name="berry">#98204D</color>
+    <color name="indigo">#383E83</color>
+    <color name="lcd">#CCDF89</color>
+</resources>

@@ -1,0 +1,140 @@
+--- audio.c
++++ audio.c
+@@ -19,0 +20,4 @@
++/* Integrate the mixer before decimation. Keep sample_phase in the original
++ * units so DIV timing and the public sample deadline remain unchanged. */
++#define MIX_TAPS 16u
++#define MIX_PHASE (AUDIO_CLOCK_HZ / MIX_TAPS)
+@@ -203,3 +207,3 @@
+-    /* Sample Generation */
+-    uint32_t sample_timer;
+-    uint32_t sample_period; /* Cycles per sample */
++    /* Reuse both obsolete timer words. Each side sums at most 16 * 60 * 8. */
++    int16_t mix_left, mix_right;
++    uint32_t mix_count;
+@@ -352 +356,2 @@
+-    apu->sample_timer = 0;
++    apu->mix_left = apu->mix_right = 0;
++    apu->mix_count = 0;
+@@ -416 +421,3 @@
+-    int32_t output = input - *prev_in + (int32_t)(((int64_t)HP_R * *prev_out) >> 15);
++    /* Round toward zero on both polarities. A signed right shift leaves
++     * small negative residues stuck forever when the input goes quiet. */
++    int32_t output = input - *prev_in + (int32_t)(((int64_t)HP_R * *prev_out) / 32768);
+@@ -432,3 +438,0 @@
+-    /* Approx 70224 cycles per frame / 59.7 fps = ~4.19 MHz */
+-    /* 4194304 / 44100 = ~95 cycles per sample */
+-    apu->sample_period = 95;
+@@ -449 +452,0 @@
+-    apu->sample_period = 95;
+@@ -527,0 +531,7 @@
++    GBAudio* state = (GBAudio*)apu;
++    /* Older snapshots stored a constant period of 95 here. Discard only
++     * their nonexistent partial mix, retaining the exact oscillator phase. */
++    if (state->mix_count >= MIX_TAPS) {
++        state->mix_left = state->mix_right = 0;
++        state->mix_count = 0;
++    }
+@@ -838 +848,27 @@
+-static void audio_emit_sample(GBContext* ctx, GBAudio* apu) {
++static void audio_mix_tap(GBContext* ctx, GBAudio* apu) {
++    int16_t left = 0;
++    int16_t right = 0;
++
++    /* Use the same 4-bit DAC scale for all four channels. Digital zero
++     * is the common reference, including muted wave samples. */
++    const int ch1_mix = audio_channel1_pcm(apu);
++    const int ch2_mix = audio_channel2_pcm(apu);
++    const int ch3_mix = audio_channel3_pcm(apu);
++    const int ch4_mix = audio_channel4_pcm(apu);
++    if (apu->nr51 & 0x01) right += ch1_mix;
++    if (apu->nr51 & 0x10) left += ch1_mix;
++    if (apu->nr51 & 0x02) right += ch2_mix;
++    if (apu->nr51 & 0x20) left += ch2_mix;
++    if (apu->nr51 & 0x04) right += ch3_mix;
++    if (apu->nr51 & 0x40) left += ch3_mix;
++    if (apu->nr51 & 0x08) right += ch4_mix;
++    if (apu->nr51 & 0x80) left += ch4_mix;
++
++    int vol_l = (apu->nr50 >> 4) & 7;
++    int vol_r = apu->nr50 & 7;
++    apu->mix_left += left * (vol_l + 1);
++    apu->mix_right += right * (vol_r + 1);
++    ++apu->mix_count;
++    if (apu->sample_phase < AUDIO_CLOCK_HZ) return;
++
++    apu->sample_phase -= AUDIO_CLOCK_HZ;
+@@ -841,49 +877,5 @@
+-
+-    int16_t left = 0;
+-    int16_t right = 0;
+-    int ch1_mix = 0;
+-    int ch2_mix = 0;
+-    int ch3_mix = 0;
+-    int ch4_mix = 0;
+-
+-    if (apu->ch1.enabled && (apu->ch1.nr12 & 0xF0)) {
+-        int duty = (apu->ch1.nr11 >> 6) & 3;
+-        int output = DUTY_CYCLES[duty][apu->ch1.wave_pos] ? 1 : -1;
+-        ch1_mix = apu->ch1.volume * output;
+-        if (apu->nr51 & 0x01) right += ch1_mix;
+-        if (apu->nr51 & 0x10) left += ch1_mix;
+-    }
+-
+-    if (apu->ch2.enabled && (apu->ch2.nr22 & 0xF0)) {
+-        int duty = (apu->ch2.nr21 >> 6) & 3;
+-        int output = DUTY_CYCLES[duty][apu->ch2.wave_pos] ? 1 : -1;
+-        ch2_mix = apu->ch2.volume * output;
+-        if (apu->nr51 & 0x02) right += ch2_mix;
+-        if (apu->nr51 & 0x20) left += ch2_mix;
+-    }
+-
+-    if (apu->ch3.enabled && (apu->ch3.nr30 & 0x80)) {
+-        uint8_t byte = apu->ch3.wave_ram[apu->ch3.wave_pos / 2];
+-        uint8_t sample = (apu->ch3.wave_pos & 1) ? (byte & 0x0F) : (byte >> 4);
+-        switch ((apu->ch3.nr32 >> 5) & 3) {
+-            case 0: sample = 8; break;
+-            case 1: break;
+-            case 2: sample >>= 1; break;
+-            case 3: sample >>= 2; break;
+-        }
+-        ch3_mix = (int)sample - 8;
+-        if (apu->nr51 & 0x04) right += ch3_mix;
+-        if (apu->nr51 & 0x40) left += ch3_mix;
+-    }
+-
+-    if (apu->ch4.enabled && (apu->ch4.nr42 & 0xF0)) {
+-        int output = !(apu->ch4.lfsr & 1) ? 1 : -1;
+-        ch4_mix = apu->ch4.volume * output;
+-        if (apu->nr51 & 0x08) right += ch4_mix;
+-        if (apu->nr51 & 0x80) left += ch4_mix;
+-    }
+-
+-    int vol_l = (apu->nr50 >> 4) & 7;
+-    int vol_r = apu->nr50 & 7;
+-    int32_t mixed_left = left * (vol_l + 1) * 64;
+-    int32_t mixed_right = right * (vol_r + 1) * 64;
++    const int32_t count = (int32_t)apu->mix_count;
++    int32_t mixed_left = apu->mix_left * 64 / count;
++    int32_t mixed_right = apu->mix_right * 64 / count;
++    apu->mix_left = apu->mix_right = 0;
++    apu->mix_count = 0;
+@@ -967,6 +959,3 @@
+-        const uint32_t phase_until_sample = AUDIO_CLOCK_HZ - apu->sample_phase;
+-        uint32_t cycles_until_sample =
+-            (phase_until_sample + AUDIO_SAMPLE_RATE - 1u) / AUDIO_SAMPLE_RATE;
+-        if (cycles_until_sample == 0) cycles_until_sample = 1;
+-        const uint32_t step = cycles < cycles_until_sample ? cycles : cycles_until_sample;
+-
++        const uint32_t to_tap = MIX_PHASE - (apu->sample_phase % MIX_PHASE);
++        const uint32_t until_tap = (to_tap + AUDIO_SAMPLE_RATE - 1u) / AUDIO_SAMPLE_RATE;
++        const uint32_t step = cycles < until_tap ? cycles : until_tap;
+@@ -974 +962,0 @@
+-        apu->sample_timer += step;
+@@ -977,5 +965 @@
+-
+-        if (apu->sample_phase >= AUDIO_CLOCK_HZ) {
+-            apu->sample_phase -= AUDIO_CLOCK_HZ;
+-            audio_emit_sample(ctx, apu);
+-        }
++        if (step == until_tap) audio_mix_tap(ctx, apu);

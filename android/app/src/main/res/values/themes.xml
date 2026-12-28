@@ -1,0 +1,88 @@
+<resources>
+    <style name="Theme.RecompBoy" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="colorPrimary">@color/berry</item>
+        <item name="colorPrimaryVariant">@color/indigo</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorSecondary">@color/berry</item>
+        <item name="android:colorAccent">@color/berry</item>
+        <item name="android:statusBarColor">@color/ink</item>
+        <item name="android:navigationBarColor">@color/ink</item>
+        <item name="android:windowBackground">@color/shell</item>
+        <item name="android:buttonStyle">@style/PanelKey</item>
+        <item name="alertDialogTheme">@style/PanelDialog</item>
+    </style>
+
+    <style name="PanelDialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/menu_surface</item>
+        <item name="android:windowMinWidthMinor">90%</item>
+        <item name="android:windowMinWidthMajor">70%</item>
+        <item name="android:textColorPrimary">@color/ink</item>
+        <item name="android:textColorSecondary">@color/muted</item>
+        <item name="android:colorAccent">@color/berry</item>
+        <item name="buttonBarButtonStyle">@style/PanelAction</item>
+        <item name="buttonBarPositiveButtonStyle">@style/PanelAction.Confirm</item>
+        <item name="buttonBarNegativeButtonStyle">@style/PanelAction</item>
+        <item name="buttonBarNeutralButtonStyle">@style/PanelAction</item>
+    </style>
+
+    <style name="PanelAction" parent="Widget.AppCompat.Button.ButtonBar.AlertDialog">
+        <item name="backgroundTint">@color/key_tint</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:textColor">@color/key_label</item>
+        <item name="android:background">@drawable/key_face</item>
+        <item name="android:backgroundTint">@color/key_tint</item>
+        <item name="textAllCaps">false</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:minHeight">48dp</item>
+    </style>
+
+    <style name="PanelAction.Confirm">
+        <item name="android:textColor">@android:color/white</item>
+        <item name="android:backgroundTint">@color/play_key</item>
+        <item name="backgroundTint">@color/play_key</item>
+    </style>
+
+    <!-- Programmatic buttons in the browser, setup wizard and settings. -->
+    <style name="PanelKey" parent="@android:style/Widget.Material.Button">
+        <item name="android:background">@drawable/key_face</item>
+        <item name="android:backgroundTint">@color/key_tint</item>
+        <item name="android:textColor">@color/key_label</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingHorizontal">12dp</item>
+        <item name="android:paddingVertical">6dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+    </style>
+
+    <style name="ShelfKey" parent="Widget.MaterialComponents.Button">
+        <item name="android:defaultFocusHighlightEnabled">false</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:insetTop">3dp</item>
+        <item name="android:insetBottom">3dp</item>
+        <item name="android:paddingHorizontal">14dp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:textColor">@android:color/white</item>
+        <item name="backgroundTint">@color/shelf_key</item>
+        <item name="cornerRadius">12dp</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconSize">20dp</item>
+        <item name="iconPadding">7dp</item>
+        <item name="elevation">0dp</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+
+    <style name="Theme.RecompBoy.Fullscreen" parent="Theme.RecompBoy">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowBackground">#000000</item>
+    </style>
+    <style name="DrawerMotion">
+        <item name="android:windowEnterAnimation">@anim/slide_in</item>
+        <item name="android:windowExitAnimation">@anim/slide_out</item>
+    </style>
+</resources>

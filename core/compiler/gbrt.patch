@@ -1,0 +1,85 @@
+--- gbrt.c
++++ gbrt.c
+@@ -1,2 +1,3 @@
+ #include "gbrt.h"
++#include "recomp_huc3.h"
+ #include "gbrt_data_mod.h"
+@@ -477,2 +478,3 @@
+         case 0x1B: /* MBC5+RAM+BATTERY */
++        case 0xFE: /* HuC3 */
+         case 0x1E: /* MBC5+RUMBLE+RAM+BATTERY */
+@@ -487,2 +489,3 @@
+     switch (type) {
++        case 0xFE: /* HuC3 */
+         case 0x0F: /* MBC3+TIMER+BATTERY */
+@@ -576,1 +579,7 @@
++    if (ctx->mbc_type == 0xFE) {
++        uint32_t days = ((huc3_time(ctx) >> 12) + total / 24u) & 0xFFF;
++        ctx->rtc.dl = days & 255;
++        ctx->rtc.dh = days >> 8;
++        return;
++    }
+     uint64_t days = (uint64_t)(ctx->rtc.dl | ((ctx->rtc.dh & 0x01u) << 8)) + (total / 24u);
+@@ -633,8 +642,8 @@
+     char save_id[64];
++    char legacy_title[17];
+     gb_context_get_save_id(ctx, save_id);
+     const char* loaded_id = save_id;
+     bool loaded = ctx->callbacks.load_rtc_data(
+         ctx, save_id, serialized, sizeof(serialized));
+     if (!loaded && ctx->save_id[0] && gb_save_id_differs_from_legacy_title(ctx, save_id)) {
+-        char legacy_title[17];
+         gb_context_get_rom_title(ctx, legacy_title);
+@@ -1260,3 +1269,3 @@
+     ctx->rtc_reg = 0;
+-    ctx->ram_enabled = 0;
++    ctx->ram_enabled = ctx->mbc_type == 0xFE; /* HuC3 powers up with read-only RAM. */
+     ctx->mbc_mode = 0;
+@@ -1442,3 +1451,8 @@
+ bool gb_context_save_ram(GBContext* ctx) {
++    /* A loaded cart without RAM or battery-backed devices has nothing to flush. */
++    if (ctx && ctx->rom && ctx->rom_size > 0x149 && !ctx->eram_size &&
++        ctx->rom[0x149] == 0 && !gb_cart_type_has_battery(ctx->rom[0x147])) {
++        return true;
++    }
+     if (!ctx || !ctx->eram || !ctx->eram_size) {
+         return false;
+@@ -2639,2 +2653,8 @@
+     if (addr < 0xC000) {
++        if (ctx->mbc_type == 0xFE) {
++            if (ctx->mbc_mode == 0x0C)
++                return 0x80 | (ctx->rtc_reg & 0x70) | (ctx->rtc.latched_dh & 15);
++            if (ctx->mbc_mode == 0x0D) return 0xFF; /* Synchronous, always ready */
++            if (ctx->mbc_mode == 0x0E) return 0xFE; /* No infrared signal */
++        }
+         if (!ctx->ram_enabled) return 0xFF;
+@@ -2889,2 +2909,15 @@
+         }
++        /* HuC3 (Pan Docs, HuC-3). Bank zero is valid in both windows.
++         * Only SRAM is mapped here. Keep RTC and IR writes out of saves. */
++        else if (ctx->mbc_type == 0xFE) {
++            if (addr < 0x2000) {
++                ctx->mbc_mode = value & 0x0F;
++                ctx->ram_enabled = ctx->mbc_mode == 0 || ctx->mbc_mode == 0x0A;
++            } else if (addr < 0x4000) {
++                ctx->rom_bank_low = value & 0x7F;
++                ctx->rom_bank = gb_wrap_rom_bank(ctx, ctx->rom_bank_low);
++            } else if (addr < 0x6000) {
++                ctx->ram_bank = value & 3;
++            }
++        }
+         /* ================================================================
+@@ -2916,2 +2949,7 @@
+         /* External RAM / RTC Write */
++        if (ctx->mbc_type == 0xFE && ctx->mbc_mode != 0x0A) {
++            if (ctx->mbc_mode == 0x0B) ctx->rtc_reg = value & 0x7F;
++            if (ctx->mbc_mode == 0x0D && !(value & 1)) huc3_execute(ctx);
++            return;
++        }
+         if (!ctx->ram_enabled) return;
+@@ -4917,1 +4955,5 @@
++        if (ctx->mbc_type == 0xFE) {
++            gb_rtc_advance_seconds(ctx, 1);
++            continue;
++        }
+         ctx->rtc.s++;

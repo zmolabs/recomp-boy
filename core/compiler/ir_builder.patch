@@ -1,0 +1,84 @@
+--- ir_builder.cpp
++++ ir_builder.cpp
+@@ -4,5 +4,6 @@
+  */
+ 
+-#include "recompiler/ir/ir_builder.h"
++#include "cart_ir.h"
++#include <unordered_map>
+ #include <sstream>
+ #include <iomanip>
+@@ -343,5 +344,8 @@
+ IRBuilder::IRBuilder(const BuilderOptions& options) : options_(options) {}
+ 
+-Program IRBuilder::build(const AnalysisResult& analysis, const std::string& rom_name) {
++static Program build_program(IRBuilder& builder, const AnalysisResult& analysis,
++                             const std::string& rom_name, bool share_blocks,
++                             CartInstructions* input = nullptr) {
++    std::unordered_map<uint32_t, uint32_t> block_ids;
+     Program program;
+     program.rom_name = rom_name;
+@@ -406,6 +410,16 @@
+             const gbrecomp::BasicBlock& src_block = block_it->second;
+             
++            // Cart emission reads immutable blocks. Multiple functions can
++            // reference the exact same decoded block, including its successors.
++            if (share_blocks) {
++                auto it = block_ids.find(full_addr);
++                if (it != block_ids.end()) {
++                    ir_func.block_ids.push_back(it->second);
++                    continue;
++                }
++            }
+             // Create new IR block for this address
+             uint32_t block_id = program.create_block(func.bank, block_addr);
++            if (share_blocks) block_ids.emplace(full_addr, block_id);
+             ir_func.block_ids.push_back(block_id);
+             ir::BasicBlock& dst_block = program.blocks[block_id];
+@@ -421,7 +435,12 @@
++            if (input) {
++                // Program::create_block assigns consecutive zero-based IDs.
++                input->indices.push_back(src_block.instruction_indices);
++                continue;
++            }
+             // Lower each instruction in the block
+             for (size_t idx : src_block.instruction_indices) {
+                 if (idx < analysis.instructions.size()) {
+                     const Instruction& instr = analysis.instructions[idx];
+-                    lower_instruction(instr, dst_block);
++                    builder.lower_instruction(instr, dst_block);
+                 }
+             }
+@@ -434,4 +453,32 @@
+ }
+ 
++Program IRBuilder::build(const AnalysisResult& analysis, const std::string& rom_name) {
++    // The standalone optimizer can mutate blocks per function.
++    return build_program(*this, analysis, rom_name, false);
++}
++
++Program build_cart_ir(IRBuilder& builder, const AnalysisResult& analysis, const std::string& rom_name) {
++    return build_program(builder, analysis, rom_name, true);
++}
++
++Program build_cart_graph(AnalysisResult analysis, const std::string& rom_name, CartInstructions& input) {
++    // Release analysis-only indices and diagnostics before allocating the graph.
++    // Cart generation skips the standalone metadata JSON.
++    analysis.addr_to_index.clear();
++    analysis.analysis_diagnostics.clear();
++    analysis.bank_tracker = {};
++    analysis.label_addresses.clear();
++    analysis.call_targets.clear();
++    analysis.strong_call_targets.clear();
++    analysis.synthetic_entry_targets.clear();
++    analysis.branch_entry_targets.clear();
++    analysis.computed_jump_targets.clear();
++    input.decoded = std::move(analysis.instructions);
++    input.indices.clear();
++    input.indices.reserve(analysis.blocks.size());
++    IRBuilder builder;
++    return build_program(builder, analysis, rom_name, true, &input);
++}
++
+ void IRBuilder::lower_instruction(const Instruction& instr, ir::BasicBlock& block) {
+     // Add a comment with the disassembly
