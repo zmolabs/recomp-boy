@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="touch_editor_orientation_portrait">Portrait</string>
+    <string name="touch_editor_orientation_landscape">Landscape / square</string>
+
+    <string name="touch_editor_control_dpad">D-pad</string>
+    <string name="touch_editor_control_a">A</string>
+    <string name="touch_editor_control_b">B</string>
+    <string name="touch_editor_control_select">Select</string>
+    <string name="touch_editor_control_start">Start</string>
+    <string name="touch_editor_control_fast_forward">Fast forward</string>
+    <string name="touch_editor_control_rewind">Rewind</string>
+    <string name="touch_editor_rewind_short">RW</string>
+
+    <string name="touch_editor_preview_label">Game preview</string>
+    <string name="touch_editor_speed_badge_sample">FF SPEED</string>
+
+    <string name="touch_editor_toolbar_hide">Hide bar</string>
+    <string name="touch_editor_toolbar_show">Edit bar</string>
+    <string name="touch_editor_toolbar_move_bottom">Move down</string>
+    <string name="touch_editor_toolbar_move_top">Move up</string>
+    <string name="touch_editor_dirty_badge">Unsaved</string>
+
+    <string name="touch_editor_selected_scale_format">Selected: %1$s • %2$d%%</string>
+    <string name="touch_editor_selected_hidden_format">Selected: %1$s (hidden)</string>
+    <string name="touch_editor_hidden_chip_format">%1$s (off)</string>
+    <string name="touch_editor_collapsed_format">%1$s • %2$s • %3$d%%</string>
+    <string name="touch_editor_collapsed_none_format">%1$s • Tap control</string>
+    <string name="touch_editor_collapsed_conflict_format">%1$s • Conflicts: %2$d</string>
+
+    <string name="touch_editor_size_label">Size</string>
+    <string name="touch_editor_size_value_format">%1$d%%</string>
+    <string name="touch_editor_size_minus">−</string>
+    <string name="touch_editor_size_plus">+</string>
+    <string name="touch_editor_size_decrease_cd">Decrease size</string>
+    <string name="touch_editor_size_increase_cd">Increase size</string>
+    <string name="touch_editor_size_slider_cd">Control size percentage</string>
+    <string name="touch_editor_hidden_scale_hint">Turn %1$s on to move or resize it. Its position is saved while hidden.</string>
+
+    <string name="touch_editor_switch_ff">Show FF</string>
+    <string name="touch_editor_switch_rewind">Show Rewind</string>
+    <string name="touch_editor_switch_ff_cd">Show Fast forward button</string>
+    <string name="touch_editor_switch_rewind_cd">Show Rewind button</string>
+
+    <string name="touch_editor_reset">Reset this layout</string>
+    <string name="touch_editor_cancel">Cancel</string>
+    <string name="touch_editor_save">Save</string>
+    <string name="touch_editor_save_blocked_cd">Save blocked until conflicts are resolved</string>
+
+    <string name="touch_editor_control_conflict_cd">%1$s, conflict</string>
+    <string name="touch_editor_control_hidden_cd">%1$s, hidden</string>
+
+    <string name="touch_editor_conflict_overlap">%1$s: %2$s overlaps %3$s. Drag one apart, shrink it, or reset this layout.</string>
+    <string name="touch_editor_conflict_badge">%1$s: %2$s overlaps the speed badge. Move or shrink it, or reset this layout.</string>
+    <string name="touch_editor_conflict_badge_shortcut">%1$s: %2$s overlaps the speed badge. Move, shrink, hide it, or reset this layout.</string>
+    <string name="touch_editor_conflict_too_large">%1$s: %2$s is too large for this screen area. Shrink it or reset this layout.</string>
+    <string name="touch_editor_other_conflict_hint">%1$s has unresolved conflicts. Rotate back to fix or reset it before saving.</string>
+
+    <string name="touch_multi">Select multiple</string>
+    <string name="touch_done_selecting">Done selecting</string>
+    <string name="touch_move_hint">Drag a control to move it. Tap its name to resize.</string>
+    <string name="touch_select_hint">Tap two or more controls. The first sets the alignment and size.</string>
+    <string name="touch_gap_hint">Select a third control to space them evenly.</string>
+    <string name="touch_arrange_hint">Align to the first control or even out the gaps.</string>
+    <string name="touch_selection">Selected %1$d • First %2$s</string>
+    <string name="touch_align_row">Align row</string>
+    <string name="touch_align_column">Align column</string>
+    <string name="touch_match_size">Match size</string>
+    <string name="touch_space_horizontal">Space across</string>
+    <string name="touch_space_vertical">Space down</string>
+    <string name="touch_undo">Undo</string>
+    <string name="touch_overlap">%1$s overlaps %2$s. Adjust the gaps or undo.</string>
+    <string name="touch_shrink">Shrink %1$s to fit.</string>
+    <string name="touch_badge_label">speed badge</string>
+    <string name="touch_size_limit">That height is outside the size range. Pick a different first control.</string>
+    <string name="touch_space_limit">Too little room. Move the outer controls farther apart or shrink the selection.</string>
+</resources>

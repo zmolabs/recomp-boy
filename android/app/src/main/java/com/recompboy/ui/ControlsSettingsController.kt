@@ -1,5 +1,13 @@
 package com.recompboy.ui
 
+import android.app.Activity
+import android.app.Dialog
+import android.os.Bundle
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.doOnLayout
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -31,10 +39,13 @@ import com.recompboy.input.TurboSpeed
  * Reusable Controls customization dialog/drawer controller usable from both
  * GameActivity (slide-in pause drawer) and MainActivity (library settings).
  */
-class ControlsSettingsController(
+internal class ControlsSettingsController(
     private val context: Context,
     private val store: InputProfileStore,
     private val showDialog: (AlertDialog.Builder) -> AlertDialog,
+    private val touchStore: TouchLayoutStore,
+    private val editTouchLayout: () -> Unit,
+    private val onHapticsChanged: (Boolean) -> Unit = {},
     private val onProfileChanged: (InputProfile) -> Unit
 ) {
 
@@ -47,6 +58,31 @@ class ControlsSettingsController(
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad, pad, pad)
         }
+
+        container.addView(styledRowButton().apply {
+            setText(R.string.touch_controls)
+            setOnClickListener {
+                val options = LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(pad, pad, pad, pad)
+                    addView(styledRowButton().apply {
+                        setText(R.string.touch_edit)
+                        setOnClickListener { editTouchLayout() }
+                    }, rowLayoutParams(density))
+                    addView(SwitchCompat(context).apply {
+                        setText(R.string.touch_haptics)
+                        isChecked = touchStore.hapticsEnabled
+                        setOnCheckedChangeListener { _, enabled ->
+                            touchStore.hapticsEnabled = enabled
+                            onHapticsChanged(enabled)
+                        }
+                    }, rowLayoutParams(density))
+                    addView(hintText(context.getString(R.string.touch_haptics_hint), density))
+                }
+                showDialog(AlertDialog.Builder(context).setTitle(R.string.touch_controls)
+                    .setView(options).setPositiveButton(android.R.string.ok, null))
+            }
+        }, rowLayoutParams(density))
 
         val faceplate = GameBoyFaceplateView(context).apply {
             setProfile(profile)
@@ -443,5 +479,47 @@ class ControlsSettingsController(
     companion object {
         private fun sanitizeAxis(value: Float): Float =
             if (value.isNaN() || value.isInfinite()) 0f else value.coerceAtLeast(0f)
+    }
+}
+
+/** Always use the primary activity, even when the settings drawer lives on another display. */
+internal class TouchEditorDialog(
+    activity: Activity,
+    store: TouchLayoutStore,
+    restored: Bundle? = null,
+    onSaved: () -> Unit = {}
+) : Dialog(activity, R.style.Theme_RecompBoy_Fullscreen) {
+    private val editor = TouchLayoutEditor(activity)
+
+    init {
+        setContentView(editor)
+        val target = requireNotNull(window)
+        WindowCompat.setDecorFitsSystemWindows(target, false)
+        WindowInsetsControllerCompat(target, target.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+        editor.setHud(measureTouchHud(activity))
+        editor.doOnLayout {
+            editor.open(store.load(TouchOrientation.PORTRAIT), store.load(TouchOrientation.LANDSCAPE),
+                savedState = restored)
+        }
+        editor.onCancel = { dismiss() }
+        editor.onSave = {
+            store.save(it)
+            onSaved()
+            dismiss()
+        }
+        setOnCancelListener { editor.cancel() }
+    }
+
+    fun draft(): Bundle = editor.exportState()
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_BUTTON_B || event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) editor.handleBack()
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 }

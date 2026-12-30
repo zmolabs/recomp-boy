@@ -5,6 +5,7 @@ import com.recompboy.R
 
 internal enum class GameMenuAction(val label: String, @DrawableRes val icon: Int) {
     PAUSE("Resume", R.drawable.ic_resume),
+    EDIT_TOUCH("Edit touch layout", R.drawable.ic_touch),
     FAST_FORWARD("Fast forward", R.drawable.ic_fast_forward),
     GUIDE("Guide", R.drawable.ic_guide),
     REWIND("Rewind", R.drawable.ic_rewind),
@@ -28,7 +29,7 @@ internal enum class GameMenuAction(val label: String, @DrawableRes val icon: Int
 
     companion object {
         val sections = listOf(
-            Section("Play", PAUSE, FAST_FORWARD, GUIDE),
+            Section("Play", PAUSE, EDIT_TOUCH, FAST_FORWARD, GUIDE),
             Section("Progress", REWIND, SAVE, LOAD),
             Section("Settings", DISPLAY, CONTROLS, TOUCH),
             Section("More", CHEATS, COVER, EXIT)

@@ -34,6 +34,8 @@ import com.recompboy.ui.CheatDatabaseController
 import com.recompboy.ui.CompileRomOptions
 import com.recompboy.ui.CompileRomOptionsController
 import com.recompboy.ui.ConflictDialogMode
+import com.recompboy.ui.TouchEditorDialog
+import com.recompboy.ui.TouchLayoutStore
 import com.recompboy.ui.ControlsSettingsController
 import com.recompboy.ui.FastForwardSettingsController
 import com.recompboy.ui.FolderSetupWizardController
@@ -247,10 +249,12 @@ class MainActivity : AppCompatActivity() {
         play.setOnClickListener { shelf.performClick() }
         findViewById<Button>(R.id.manage).setOnClickListener { manageLibrary() }
         shelf.requestFocus()
+        savedInstanceState?.getBundle("touchDraft")?.let { openTouchEditor(it) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        touchEditor?.takeIf { it.isShowing }?.let { outState.putBundle("touchDraft", it.draft()) }
         if (::shelf.isInitialized) outState.putString("shelfCartId", shelf.selected?.cartId)
         if (::romBrowser.isInitialized) romBrowser.saveState()?.let { outState.putBundle("romBrowser", it) }
     }
@@ -306,6 +310,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        touchEditor?.dismiss()
+        controlsDialogs.toList().forEach { it.dismiss() }
         romInspectToken.incrementAndGet()
         launchSyncToken.incrementAndGet()
         romInspectDialog?.dismiss()
@@ -434,6 +440,10 @@ class MainActivity : AppCompatActivity() {
             importCartPicker.launch(arrayOf("*/*"))
         }
         menu.section("Play settings")
+        menu.action(R.drawable.ic_touch, "Edit touch layout") {
+            dialog.dismiss()
+            openTouchEditor()
+        }
         menu.action(R.drawable.ic_controls, "Controls") { openControlsSettings() }
         menu.action(R.drawable.ic_fast_forward, "Fast forward") { openFastForwardSettings() }
         option(R.drawable.ic_resume, "Auto resume", enabled, { active ->
@@ -549,12 +559,30 @@ class MainActivity : AppCompatActivity() {
         if (findCheats) controller.findCheats()
     }
 
+    private val controlsDialogs = mutableSetOf<AlertDialog>()
+    private val touchStore by lazy { TouchLayoutStore(getSharedPreferences(GameActivity.PREFS, MODE_PRIVATE)) }
+    private var touchEditor: TouchEditorDialog? = null
+
+    private fun openTouchEditor(restored: Bundle? = null) {
+        touchEditor = TouchEditorDialog(this, touchStore, restored).apply {
+            setOnDismissListener { touchEditor = null }
+            show()
+        }
+    }
+
     private fun openControlsSettings() {
         val store = InputProfileStore(getSharedPreferences(GameActivity.PREFS, MODE_PRIVATE))
         ControlsSettingsController(
             context = this,
             store = store,
-            showDialog = { builder -> builder.show() },
+            touchStore = touchStore,
+            editTouchLayout = { openTouchEditor() },
+            showDialog = { builder ->
+                builder.show().also { dialog ->
+                    controlsDialogs.add(dialog)
+                    dialog.setOnDismissListener { controlsDialogs.remove(dialog) }
+                }
+            },
             onProfileChanged = { }
         ).open()
     }

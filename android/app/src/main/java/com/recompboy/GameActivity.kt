@@ -66,6 +66,10 @@ import com.recompboy.ui.mapProfilePrompt
 import com.recompboy.ui.windowDisplayId
 import com.recompboy.ui.GuideOverlayView
 import com.recompboy.ui.RewindOverlayView
+import com.recompboy.ui.GameLayout
+import com.recompboy.ui.TouchEditorDialog
+import com.recompboy.ui.TouchLayoutStore
+import com.recompboy.ui.TouchShortcut
 import com.recompboy.ui.TouchControlsView
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -99,8 +103,12 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private lateinit var touchControls: TouchControlsView
     private lateinit var rewindOverlay: RewindOverlayView
     private lateinit var guideOverlay: GuideOverlayView
-    private lateinit var hudButtons: View
-    private lateinit var btnHudFastForward: Button
+    private lateinit var gameLayout: GameLayout
+    private lateinit var touchStore: TouchLayoutStore
+    private var touchEditor: TouchEditorDialog? = null
+    private var openingReader = false
+    private val modalOpen get() = drawers.isNotEmpty() || touchEditor != null || openingReader
+    private lateinit var btnHudFastForward: TouchShortcut
     private lateinit var tvFastForwardBadge: TextView
 
     private lateinit var inputProfileStore: InputProfileStore
@@ -170,7 +178,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         override fun run() {
             if (!activityResumed || !cartLoaded || exiting) return
             checkpointHandler.postDelayed(this, CHECKPOINT_INTERVAL_MS)
-            if (!resumeSession.enabled || rewindActive || guideActive || drawers.isNotEmpty() ||
+            if (!resumeSession.enabled || rewindActive || guideActive || modalOpen ||
                 !checkpointPending.compareAndSet(false, true)) return
             val session = resumeSession
             val generation = checkpointGeneration
@@ -252,7 +260,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         surfaceView.holder.addCallback(this)
         // Configuration callbacks can run before the decor has its rotated width.
         surfaceView.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
-            if (drawers.isNotEmpty() && right - left != oldRight - oldLeft) {
+            if (modalOpen && right - left != oldRight - oldLeft) {
                 val gameDisplay = windowDisplayId(this)
                 drawers.filter { windowDisplayId(it.context) == gameDisplay }.forEach(::sizeDrawer)
             }
@@ -279,18 +287,25 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
             exitRewindOverlay()
         }
 
-        hudButtons = findViewById(R.id.hudButtons)
-        btnHudFastForward = findViewById(R.id.btnHudFastForward)
+        gameLayout = touchControls.parent as GameLayout
+        touchStore = TouchLayoutStore(prefs)
+        gameLayout.reload(touchStore)
+        btnHudFastForward = findViewById<TouchShortcut>(R.id.btnHudFastForward)
         tvFastForwardBadge = findViewById(R.id.tvFastForwardBadge)
         tvFastForwardBadge.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 999f
             setColor(0xCC1C1E26.toInt())
         }
-        if (hasGamepadConnected()) {
-            touchControls.visibility = View.GONE
-            hudButtons.visibility = View.GONE
-            btnHudFastForward.visibility = View.GONE
+        gameLayout.showControls(!hasGamepadConnected())
+        touchControls.canPlay = ::canPlayTouch
+        val rewind = findViewById<TouchShortcut>(R.id.btnHudRewind)
+        for (button in listOf(btnHudFastForward, rewind)) {
+            button.canPlay = ::canPlayTouch
+            button.onTouchClick = { touchControls.feedback.shortcut(fromTouch = true) }
+        }
+        rewind.setOnClickListener {
+            if (canPlayTouch() && it.isShown) openRewindOverlay()
         }
 
         touchControls.onInputMaskChanged = { mask ->
@@ -299,7 +314,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
 
         btnHudFastForward.setOnClickListener {
-            if (!cartLoaded || rewindActive || guideActive || drawers.isNotEmpty()) return@setOnClickListener
+            if (!canPlayTouch() || !it.isShown) return@setOnClickListener
             val active = inputRouter.toggleFastForward()
             syncFastForwardState(force = true)
             showFastForwardStatusToast(active)
@@ -418,7 +433,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
             val screen = GamePresentation(
                 this, target,
                 openMap = { if (canUseCompanionMenu) openLowerMap() },
-                inputTarget = { drawers.lastOrNull { it.isShowing } ?: this },
+                inputTarget = { touchEditor ?: drawers.lastOrNull { it.isShowing } ?: this },
                 onAction = ::onCompanionAction
             )
             configureReader(screen.guide)
@@ -445,7 +460,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     private val canUseCompanionMenu: Boolean
         get() = cartLoaded && activityResumed && !exiting && !rewindActive && !guideActive &&
-            drawers.all { it === pausePanel }
+            touchEditor == null && !openingReader && drawers.all { it === pausePanel }
 
     private fun updateCompanionMenu() {
         lowerScreen?.updateMenu(
@@ -522,6 +537,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         guideExecutor.shutdown()
         statusToast?.cancel()
         quickSaveExecutor.shutdown()
+        touchEditor?.dismiss()
         drawers.toList().forEach { it.dismiss() }
         super.onDestroy()
         if (cartLoaded) {
@@ -549,7 +565,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun pushCombinedInput(force: Boolean = false) {
-        val drawerOpen = drawers.isNotEmpty()
+        val drawerOpen = modalOpen
         val mask = inputRouter.gameplayInputMask(drawerOpen = drawerOpen)
         val turboMask = inputRouter.turboInputMask(drawerOpen = drawerOpen)
         val pulseMask = inputRouter.consumePendingPulseMask(drawerOpen = drawerOpen)
@@ -568,7 +584,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun syncFastForwardState(force: Boolean = false) {
-        val drawerOpen = drawers.isNotEmpty()
+        val drawerOpen = modalOpen
         val active = cartLoaded && activityResumed && !rewindActive && !guideActive &&
             inputRouter.isFastForwardActive(drawerOpen = drawerOpen)
         if (force || active != lastPushedFastForwardActive) {
@@ -580,7 +596,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     private fun updateFastForwardUi(active: Boolean) {
         val profile = inputRouter.profile
-        val showBadge = active && profile.showFastForwardIndicator && !rewindActive && !guideActive && drawers.isEmpty()
+        val showBadge = active && profile.showFastForwardIndicator && !rewindActive && !guideActive && !modalOpen
         if (showBadge) {
             tvFastForwardBadge.text = "» ${profile.fastForwardSpeed.badgeLabel}"
             tvFastForwardBadge.visibility = View.VISIBLE
@@ -629,7 +645,11 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         pushCombinedInput(force = true)
     }
 
+    private fun canPlayTouch() = cartLoaded && activityResumed && !exiting && !isFinishing &&
+        !isDestroyed && !modalOpen && !rewindActive && !guideActive && touchControls.isShown
+
     private fun clearAllInput() {
+        gameLayout.cancelInput()
         inputRouter.resetAll()
         pushCombinedInput(force = true)
     }
@@ -638,7 +658,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         if (!exiting && !isFinishing && !isDestroyed && inputRouter.canResume(
                 cartLoaded = cartLoaded,
                 activityResumed = activityResumed,
-                drawerOpen = drawers.isNotEmpty()
+                drawerOpen = modalOpen
             )
         ) {
             syncFastForwardState(force = true)
@@ -666,7 +686,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         if (guideActive) return
         if (rewindActive) {
             exitRewindOverlay()
-        } else if (drawers.isEmpty()) {
+        } else if (!modalOpen) {
             openRewindOverlay()
         }
     }
@@ -677,7 +697,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
             exitGuideOverlay()
         } else if (lowerScreen?.guide?.visibility == View.VISIBLE) {
             lowerScreen?.guide?.closeOverlay()
-        } else if (drawers.isEmpty()) {
+        } else if (!modalOpen) {
             openGuideOverlay()
         }
     }
@@ -691,7 +711,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 if (rewindActive) {
                     exitRewindOverlay()
                 }
-                if (drawers.isEmpty()) {
+                if (!modalOpen) {
                     openQuickSettingsDialog()
                 }
             }
@@ -701,7 +721,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
             HotkeyAction.CYCLE_SHADER -> cycleShaderPreset()
             HotkeyAction.EXIT_GAME -> quitGame()
             HotkeyAction.FAST_FORWARD -> {
-                if (!cartLoaded || rewindActive || guideActive || drawers.isNotEmpty()) return
+                if (!cartLoaded || rewindActive || guideActive || modalOpen) return
                 val active = inputRouter.toggleFastForward()
                 syncFastForwardState(force = true)
                 showFastForwardStatusToast(active)
@@ -711,7 +731,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun performQuickSave() {
-        if (!cartLoaded || rewindActive || guideActive || drawers.isNotEmpty()) return
+        if (!cartLoaded || rewindActive || guideActive || modalOpen) return
         if (!quickSaveInFlight.compareAndSet(false, true)) return
 
         val stateBytes = NativeEngine.nativeCaptureState()
@@ -745,7 +765,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun cycleScalingMode() {
-        if (!cartLoaded || rewindActive || guideActive || drawers.isNotEmpty()) return
+        if (!cartLoaded || rewindActive || guideActive || modalOpen) return
         scalingMode = DisplayCycle.nextScalingMode(scalingMode)
         normalizePreset()
         NativeEngine.nativeSetScalingMode(scalingMode)
@@ -756,7 +776,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun cycleShaderPreset() {
-        if (!cartLoaded || rewindActive || guideActive || drawers.isNotEmpty()) return
+        if (!cartLoaded || rewindActive || guideActive || modalOpen) return
         if (!NativeEngine.nativeIsLibrashaderLoaded()) {
             showStatusToast("Shaders unavailable")
             return
@@ -772,6 +792,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private fun quitGame() {
         if (!cartLoaded || exiting) return
         exiting = true
+        gameLayout.cancelInput()
         cancelPeriodicCheckpoint()
         NativeEngine.nativeSetPaused(true)
         inputRouter.clearFastForward()
@@ -812,10 +833,10 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        lowerScreen?.activeDialog?.dispatchKeyEvent(event) ?: super.dispatchKeyEvent(event)
+        touchEditor?.dispatchKeyEvent(event) ?: lowerScreen?.activeDialog?.dispatchKeyEvent(event) ?: super.dispatchKeyEvent(event)
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean =
-        lowerScreen?.activeDialog?.dispatchGenericMotionEvent(event) ?: super.dispatchGenericMotionEvent(event)
+        touchEditor?.dispatchGenericMotionEvent(event) ?: lowerScreen?.activeDialog?.dispatchGenericMotionEvent(event) ?: super.dispatchGenericMotionEvent(event)
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         trackControllerDevice(event.deviceId, event.source)
@@ -823,7 +844,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
         if (result.triggeredHotkeys.isNotEmpty()) {
             result.triggeredHotkeys.forEach(::handleHotkeyAction)
-            if (result.fastForwardToggled && !rewindActive && !guideActive && drawers.isEmpty()) {
+            if (result.fastForwardToggled && !rewindActive && !guideActive && !modalOpen) {
                 showFastForwardStatusToast(inputRouter.isFastForwardToggled)
             }
             pushCombinedInput()
@@ -844,7 +865,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
             return true
         }
 
-        if (result.fastForwardToggled && drawers.isEmpty()) {
+        if (result.fastForwardToggled && !modalOpen) {
             showFastForwardStatusToast(inputRouter.isFastForwardToggled)
         }
 
@@ -853,8 +874,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 (event.source and InputDevice.SOURCE_DPAD) == InputDevice.SOURCE_DPAD
             ) {
                 if (inputRouter.gameplayInputMask() != 0 || inputRouter.turboInputMask() != 0) {
-                    touchControls.visibility = View.GONE
-                    btnHudFastForward.visibility = View.GONE
+                    gameLayout.showControls(false)
                 }
             }
             pushCombinedInput()
@@ -896,7 +916,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
             if (result.triggeredHotkeys.isNotEmpty()) {
                 result.triggeredHotkeys.forEach(::handleHotkeyAction)
-                if (result.fastForwardToggled && !rewindActive && !guideActive && drawers.isEmpty()) {
+                if (result.fastForwardToggled && !rewindActive && !guideActive && !modalOpen) {
                     showFastForwardStatusToast(inputRouter.isFastForwardToggled)
                 }
                 pushCombinedInput()
@@ -916,13 +936,12 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
                 return true
             }
 
-            if (result.fastForwardToggled && drawers.isEmpty()) {
+            if (result.fastForwardToggled && !modalOpen) {
                 showFastForwardStatusToast(inputRouter.isFastForwardToggled)
             }
 
             if (inputRouter.gameplayInputMask() != 0 || inputRouter.turboInputMask() != 0) {
-                touchControls.visibility = View.GONE
-                btnHudFastForward.visibility = View.GONE
+                gameLayout.showControls(false)
             }
             pushCombinedInput()
             return true
@@ -932,6 +951,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     private fun openRewindOverlay() {
         if (!cartLoaded || rewindActive) return
+        gameLayout.cancelInput()
         // Block game input and pause emulation/audio while capturing the "Now" card.
         lastPushedInputMask = 0
         lastPushedTurboMask = 0
@@ -984,6 +1004,8 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         // A touch reader is independent of the modal, controller-driven overlay.
         val lower = lowerScreen
         if (lower == null) {
+            openingReader = true
+            gameLayout.cancelInput()
             lastPushedInputMask = 0
             lastPushedTurboMask = 0
             lastPushedFastForwardActive = false
@@ -999,6 +1021,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
             val readerPrefs = storage.guideReaderPrefs
             runOnUiThread {
                 if (isFinishing || isDestroyed || exiting || token != guideOpenToken.get()) return@runOnUiThread
+                if (lower == null) openingReader = false
                 if (lower != null && lower !== lowerScreen) return@runOnUiThread
                 if (library.guides.isEmpty()) {
                     if (offerAttachWhenEmpty) {
@@ -1128,13 +1151,14 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
             }
         }
         drawers.add(dialog)
+        gameLayout.cancelInput()
         syncFastForwardState()
         dialog.setOnDismissListener {
             drawers.remove(dialog)
             lower?.forgetDialog(dialog)
             if (pausePanel === dialog) pausePanel = null
             updateCompanionMenu()
-            if (drawers.isEmpty() && !isFinishing && !isDestroyed) {
+            if (!modalOpen && !isFinishing && !isDestroyed) {
                 fastForwardMenuLabel = null
                 enterImmersiveFullscreen()
                 resumeIfAllowed()
@@ -1159,7 +1183,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     private fun openQuickSettingsDialog() {
-        if (drawers.isNotEmpty() || !cartLoaded || rewindActive || guideActive) return
+        if (modalOpen || !cartLoaded || rewindActive || guideActive) return
         pauseForMenu()
         val menu = PanelMenu(this)
         lateinit var panel: AlertDialog
@@ -1205,7 +1229,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         if (modal && pausePanel == null) pauseForMenu()
         performMenuAction(action, screen.context, pausePanel)
         // Some actions only show a message (e.g. a cart with no cheats).
-        if (modal && drawers.isEmpty()) resumeIfAllowed()
+        if (modal && !modalOpen) resumeIfAllowed()
         updateCompanionMenu()
     }
 
@@ -1215,6 +1239,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
             GameMenuAction.FAST_FORWARD -> openFastForwardDialog(host)
             GameMenuAction.DISPLAY -> openDisplay(host)
             GameMenuAction.CONTROLS -> openControlsDialog(host)
+            GameMenuAction.EDIT_TOUCH -> openTouchEditor()
             GameMenuAction.REWIND -> {
                 panel?.dismiss()
                 openRewindOverlay()
@@ -1227,10 +1252,7 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
             GameMenuAction.CHEATS -> openCheatsDialog(host)
             GameMenuAction.COVER -> openCaptureCoverArtDialog(host)
             GameMenuAction.TOUCH -> {
-                val show = !touchControls.isShown
-                touchControls.visibility = if (show) View.VISIBLE else View.GONE
-                btnHudFastForward.visibility = if (show) View.VISIBLE else View.GONE
-                hudButtons.visibility = if (show || !hasGamepadConnected()) View.VISIBLE else View.GONE
+                gameLayout.showControls(!touchControls.isShown)
                 panel?.dismiss()
             }
             GameMenuAction.EXIT -> AlertDialog.Builder(host)
@@ -1364,9 +1386,27 @@ class GameActivity : AppCompatActivity(), SurfaceHolder.Callback {
         ).open()
     }
 
+    private fun openTouchEditor() {
+        if (touchEditor != null) return
+        pauseForMenu()
+        val dialog = TouchEditorDialog(this, touchStore) { gameLayout.reload(touchStore) }
+        touchEditor = dialog
+        updateCompanionMenu()
+        dialog.setOnDismissListener {
+            touchEditor = null
+            gameLayout.cancelInput()
+            updateCompanionMenu()
+            if (!modalOpen) resumeIfAllowed()
+        }
+        dialog.show()
+    }
+
     private fun openControlsDialog(host: Context) {
         ControlsSettingsController(
             context = host,
+            touchStore = touchStore,
+            editTouchLayout = ::openTouchEditor,
+            onHapticsChanged = { touchControls.feedback.enabled = it },
             store = inputProfileStore,
             showDialog = { builder -> builder.slideIn() },
             onProfileChanged = { updated ->

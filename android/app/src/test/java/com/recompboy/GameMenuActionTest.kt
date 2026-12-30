@@ -10,7 +10,7 @@ class GameMenuActionTest {
     fun drawerSectionsMatchTheCompanionGrid() {
         assertEquals(
             listOf(
-                listOf(PAUSE, FAST_FORWARD, GUIDE),
+                listOf(PAUSE, EDIT_TOUCH, FAST_FORWARD, GUIDE),
                 listOf(REWIND, SAVE, LOAD),
                 listOf(DISPLAY, CONTROLS, TOUCH),
                 listOf(CHEATS, COVER, EXIT)
