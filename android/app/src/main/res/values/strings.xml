@@ -32,8 +32,8 @@
     <string name="controls_hotkey_enable">Hotkey Enable</string>
     <string name="controls_bind_title">Bind %1$s</string>
     <string name="controls_capture_prompt">Press a controller button, trigger, or key.\n\nCurrent: %1$s\nPress Back to cancel.</string>
-    <string name="controls_reset_defaults">Reset to defaults</string>
-    <string name="controls_reset_toast">Controls reset to defaults</string>
+    <string name="controls_reset_defaults">Reset controller mappings</string>
+    <string name="controls_reset_toast">Controller mappings reset to defaults</string>
     <string name="fast_forward_title">Fast forward</string>
     <string name="fast_forward_toggle_on">Fast forward: ON — Turn off</string>
     <string name="fast_forward_toggle_off">Fast forward: OFF — Turn on</string>
@@ -44,6 +44,11 @@
     <string name="fast_forward_audio_hint">Max (Uncapped) automatically mutes audio to avoid distortion.</string>
     <string name="fast_forward_show_indicator">Show on-screen speed badge while active</string>
     <string name="fast_forward_shortcuts_summary">Direct shortcut: %1$s  •  Hotkey: %2$s\nRebind shortcuts in Controls.</string>
+    <string name="touch_controls">Touch controls</string>
+    <string name="touch_edit">Edit layout</string>
+    <string name="touch_haptics">Touch haptics</string>
+    <string name="touch_haptics_hint">Follow the system touch feedback setting. Turn off to silence game controls.</string>
+    <string name="touch_badge_sample" translatable="false">» 1.5×</string>
     <string name="hud_ff_label">FF</string>
     <string name="compile_options_title">Compile cartridge</string>
     <string name="compile_options_rom_summary">%1$s  •  %2$s  •  Header: %3$s</string>

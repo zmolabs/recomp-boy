@@ -56,6 +56,38 @@ states, display settings and controls. You can attach a local text or
 HTML guide in Game settings. To use a second screen, turn on **Dual
 screen** in the Library on a device with a separate presentation display.
 
+### Touch controls
+
+Choose **Menu → Edit touch layout** during play or **Library → Edit touch
+layout** on the shelf, even with controls hidden. Drag any control—including
+**Menu**—in the preview to move it. Tap its name and use the slider or − and +
+to resize it. The D-pad moves as one piece. Move, drag or hide the toolbar to
+reach controls underneath; on wide landscape screens it floats over the center
+game area.
+
+Choose **Select multiple**, then tap controls or their names. Tap again
+to deselect. The first selection sets the reference for **Align row**,
+**Align column** and **Match size**. Matching uses the nearest available
+height in 5% steps and keeps each shape’s proportions. With at least three
+controls, **Space across** or **Space down** makes the gaps equal between
+the two outer controls. **Undo** reverses the last arrangement. Choose
+**Done selecting** to drag individual controls again.
+
+Rotate to switch between **Portrait** and **Landscape / square**. **Save**
+applies both drafts across games on this device. **Cancel**, Back or
+gamepad B discards them. **Reset this layout** restores just the current
+orientation. Resetting controller mappings leaves touch settings alone.
+
+**FF** toggles fast forward even in Hold mode. Enable **Rewind** in the
+editor to open the timeline with **RW**. Confirm a frame to restore it.
+Both actions remain in the pause menu when their buttons are hidden.
+Use **Show controls** there after using a gamepad.
+
+**Controls → Touch controls → Touch haptics** follows Android’s touch feedback setting by default.
+Switch it off to silence game controls. New presses and directions can
+give a light tick on supported devices. Holding, releasing and editing
+stay quiet.
+
 ### Compatibility and limits
 
 - Games can vary in compatibility, performance and memory use. The importer
